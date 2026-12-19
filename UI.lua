@@ -116,11 +116,11 @@ local function popup(name, prompt, accept, extra)
     StaticPopupDialogs[name] = d
 end
 
-popup("MASTERLOOTER_NAME", "Player name:", function(name, pick)
+popup("LOOTBOX_NAME", "Player name:", function(name, pick)
     if name ~= "" then pick(name:sub(1, 1):upper() .. name:sub(2):lower()) end
 end)
 
-popup("MASTERLOOTER_ITEM", "Shift-click an item, or type its ID:", function(str, filter)
+popup("LOOTBOX_ITEM", "Shift-click an item, or type its ID:", function(str, filter)
     if str == "" then return end
     local id = tonumber(str:match("item:(%d+)") or str:match("^%d+$"))
     if not id then
@@ -135,7 +135,7 @@ end, {
     OnHide = function() focusBox = nil end,
 })
 
-popup("MASTERLOOTER_NOTE", "What is this filter for?", function(note)
+popup("LOOTBOX_NOTE", "What is this filter for?", function(note)
     if note == "" then return ns.say("a filter needs a note, so you can tell it apart later.") end
     table.insert(ns.db.filters, { note = note, quality = {}, items = {} })
     ns.Refresh()
@@ -143,7 +143,7 @@ end, {
     OnShow = function(self) _G[self:GetName() .. "EditBox"]:SetText("") end,
 })
 
-popup("MASTERLOOTER_EXPORT", "Press Ctrl+C to copy your filters:", function() end, {
+popup("LOOTBOX_EXPORT", "Press Ctrl+C to copy your filters:", function() end, {
     button1 = OKAY,
     button2 = false,
     OnShow = function(self)
@@ -161,7 +161,7 @@ local function replaceSettings(new)
     ns.Refresh()
 end
 
-StaticPopupDialogs.MASTERLOOTER_REPLACE = {
+StaticPopupDialogs.LOOTBOX_REPLACE = {
     text = "Replace your %d filters with the %d imported ones? Everything will go to the master looter.",
     button1 = YES,
     button2 = NO,
@@ -171,11 +171,11 @@ StaticPopupDialogs.MASTERLOOTER_REPLACE = {
     hideOnEscape = 1,
 }
 
-popup("MASTERLOOTER_IMPORT", "Paste the filters (Ctrl+V):", function(str)
+popup("LOOTBOX_IMPORT", "Paste the filters (Ctrl+V):", function(str)
     local new = ns.import(str)
-    if not new then return ns.say("that is not a complete MasterLooter export.") end
+    if not new then return ns.say("that is not a complete Lootbox export.") end
     if #ns.db.filters == 0 then return replaceSettings(new) end
-    local shown = StaticPopup_Show("MASTERLOOTER_REPLACE", #ns.db.filters, #new.filters)
+    local shown = StaticPopup_Show("LOOTBOX_REPLACE", #ns.db.filters, #new.filters)
     if shown then shown.data = new end
 end, {
     OnShow = function(self)
@@ -207,7 +207,7 @@ local function fillMenu(level, pick)
     addEntry("Me (master looter)", level, function() pick(nil) end)
     addEntry("Leave on corpse", level, function() pick(false) end)
     addEntry("Type a name...", level, function()
-        local shown = StaticPopup_Show("MASTERLOOTER_NAME")
+        local shown = StaticPopup_Show("LOOTBOX_NAME")
         if shown then shown.data = pick end
     end)
     if not raid then return members(1) end
@@ -223,7 +223,7 @@ end
 local dropdowns = 0
 local function dropdown(parent, width, pick)
     dropdowns = dropdowns + 1
-    local dd = CreateFrame("Frame", "MasterLooterDropDown" .. dropdowns, parent, "UIDropDownMenuTemplate")
+    local dd = CreateFrame("Frame", "LootboxDropDown" .. dropdowns, parent, "UIDropDownMenuTemplate")
     UIDropDownMenu_SetWidth(dd, width)
     UIDropDownMenu_Initialize(dd, function(_, level) fillMenu(level or 1, pick) end)
     dd.width = width + 40 -- for the ElvUI skin, which sizes the whole frame
@@ -369,7 +369,7 @@ local function itemSlot(c, n)
             filter.items[self.id] = nil
             GameTooltip:Hide()
         else
-            local shown = StaticPopup_Show("MASTERLOOTER_ITEM")
+            local shown = StaticPopup_Show("LOOTBOX_ITEM")
             if shown then shown.data = filter end
             return
         end
@@ -400,7 +400,7 @@ local function filterCard(i)
 
     local number = text(c, "GameFontNormalLarge", tostring(i))
     number:SetPoint("TOPLEFT", 12, -12)
-    c.note = CreateFrame("EditBox", "MasterLooterNote" .. i, c, "InputBoxTemplate")
+    c.note = CreateFrame("EditBox", "LootboxNote" .. i, c, "InputBoxTemplate")
     c.note:SetWidth(230); c.note:SetHeight(20)
     c.note:SetPoint("TOPLEFT", 38, -10)
     c.note:SetAutoFocus(false)
@@ -597,7 +597,7 @@ local ROWS = { { "Top", 4, 88, 84 }, { "Top", 88, 256, 168 * STRETCH }, { "Bot",
     { "Bot", 144, 184, 40 } }
 
 local function createWindow()
-    local f = CreateFrame("Frame", "MasterLooterFrame", UIParent)
+    local f = CreateFrame("Frame", "LootboxFrame", UIParent)
     f:SetWidth(WIDTH); f:SetHeight(HEIGHT)
     f.art = {}
     local y = 0
@@ -614,8 +614,8 @@ local function createWindow()
         end
         y = y + r[4]
     end
-    local portrait = f:CreateTexture("MasterLooterFramePortrait", "BACKGROUND") -- shows through the ring
-    SetPortraitToTexture("MasterLooterFramePortrait", "Interface\\Icons\\INV_Misc_Bag_10")
+    local portrait = f:CreateTexture("LootboxFramePortrait", "BACKGROUND") -- shows through the ring
+    SetPortraitToTexture("LootboxFramePortrait", "Interface\\Icons\\INV_Misc_Bag_10")
     portrait:SetWidth(58); portrait:SetHeight(58)
     portrait:SetPoint("TOPLEFT", 3, -4)
     f.art[#f.art + 1] = portrait
@@ -626,12 +626,12 @@ local function createWindow()
     Skin("window", f)
 
     f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 23, -108 - DROP) -- until the panel manager places it
-    UIPanelWindows.MasterLooterFrame = { area = "left", pushable = 5, whileDead = 1,
+    UIPanelWindows.LootboxFrame = { area = "left", pushable = 5, whileDead = 1,
         width = WIDTH + 32, xoffset = 7, yoffset = -4 - DROP }
-    tinsert(UISpecialFrames, "MasterLooterFrame") -- Escape also closes one opened in combat
+    tinsert(UISpecialFrames, "LootboxFrame") -- Escape also closes one opened in combat
 
     local shift = ElvUI and 0 or 20 -- centred right of the ring
-    f.title = text(f, "GameFontNormal", "MasterLooter")
+    f.title = text(f, "GameFontNormal", "Lootbox")
     f.title:SetPoint("TOP", shift, ElvUI and -7 or -14)
     f.subtitle = text(f)
     f.subtitle:SetPoint("TOP", shift, DROP - 46)
@@ -652,12 +652,12 @@ local function createPage(name)
     local page = CreateFrame("Frame", nil, win)
     page:SetPoint("TOPLEFT", 0, -TOP)
     page:SetPoint("BOTTOMRIGHT", 0, BOTTOM)
-    local scroll = CreateFrame("ScrollFrame", "MasterLooterScroll" .. name, page, "UIPanelScrollFrameTemplate")
+    local scroll = CreateFrame("ScrollFrame", "LootboxScroll" .. name, page, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", LEFT, -4)
     scroll:SetPoint("BOTTOMRIGHT", -(WIDTH - LEFT - FULL), FOOTER)
     page.scroll = scroll
     scroll.scrollBarHideable = true
-    local bar = _G["MasterLooterScroll" .. name .. "ScrollBar"]
+    local bar = _G["LootboxScroll" .. name .. "ScrollBar"]
     if bar then bar:Hide(); Skin("scroll", bar) end
     page.body = CreateFrame("Frame", nil, scroll)
     page.body:SetWidth(INNER); page.body:SetHeight(1)
@@ -715,11 +715,11 @@ local function build()
     local page = pages.filters
     page.edit = button(page, "Edit", 120, function() editing = true; ns.Refresh() end)
     page.edit:SetPoint("BOTTOM", -121, 6)
-    page.export = button(page, "Export", 120, function() StaticPopup_Show("MASTERLOOTER_EXPORT") end)
+    page.export = button(page, "Export", 120, function() StaticPopup_Show("LOOTBOX_EXPORT") end)
     page.export:SetPoint("BOTTOM", 3, 6)
-    page.import = button(page, "Import", 120, function() StaticPopup_Show("MASTERLOOTER_IMPORT") end)
+    page.import = button(page, "Import", 120, function() StaticPopup_Show("LOOTBOX_IMPORT") end)
     page.import:SetPoint("BOTTOM", 127, 6)
-    page.add = button(page, "Add", 120, function() StaticPopup_Show("MASTERLOOTER_NOTE") end)
+    page.add = button(page, "Add", 120, function() StaticPopup_Show("LOOTBOX_NOTE") end)
     page.add:SetPoint("BOTTOM", -62, 6)
     page.done = button(page, "Done", 120, function()
         blur()

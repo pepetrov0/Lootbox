@@ -4,7 +4,7 @@ local ADDON, ns = ...
 local db
 local overrides = {} -- [slot] = { to = recipient }, for the open corpse only
 
-function ns.say(msg) DEFAULT_CHAT_FRAME:AddMessage("|cff69c0ffMasterLooter:|r " .. msg) end
+function ns.say(msg) DEFAULT_CHAT_FRAME:AddMessage("|cff69c0ffLootbox:|r " .. msg) end
 function ns.short(name) return name and (name:match("^([^%-]+)") or name) end
 
 -- First filter that matches wins. A filter matches its quality/BoE/unique rule or any item on its list.
@@ -118,13 +118,13 @@ end
 -- what only the tooltip knows: bind on equip, and the unique limit
 local scan
 local function scanSlot(slot)
-    scan = scan or CreateFrame("GameTooltip", "MasterLooterScanTooltip", nil, "GameTooltipTemplate")
+    scan = scan or CreateFrame("GameTooltip", "LootboxScanTooltip", nil, "GameTooltipTemplate")
     scan:SetOwner(WorldFrame, "ANCHOR_NONE")
     scan:ClearLines()
     scan:SetLootItem(slot)
     local boe, unique = false, nil
     for i = 2, scan:NumLines() do
-        local line = _G["MasterLooterScanTooltipTextLeft" .. i]
+        local line = _G["LootboxScanTooltipTextLeft" .. i]
         line = line and line:GetText()
         if line == ITEM_BIND_ON_EQUIP then boe = true
         elseif line then unique = unique or uniqueLimit(line) end
@@ -221,8 +221,8 @@ end
 events:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" then
         if arg1 ~= ADDON then return end
-        MasterLooterDB = MasterLooterDB or { filters = {} }
-        db = MasterLooterDB
+        LootboxDB = LootboxDB or { filters = {} }
+        db = LootboxDB
         upgrade(db.filters)
         ns.db = db
     elseif event == "LOOT_OPENED" then
@@ -243,8 +243,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
     end
 end)
 
-SLASH_MASTERLOOTER1 = "/mloot"
-SLASH_MASTERLOOTER2 = "/masterlooter"
-SlashCmdList.MASTERLOOTER = function(arg)
+SLASH_LOOTBOX1 = "/lootbox"
+SLASH_LOOTBOX2 = "/lb"
+SlashCmdList.LOOTBOX = function(arg)
     if strtrim(arg):lower() == "loot" then ns.lootAll() else ns.Toggle() end
 end

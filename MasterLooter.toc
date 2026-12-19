@@ -1,9 +1,0 @@
-## Interface: 30300
-## Title: MasterLooter
-## Notes: Sends master loot to the right people using your own filters. /mloot
-## OptionalDeps: ElvUI
-## SavedVariables: MasterLooterDB
-
-MasterLooter.lua
-UI.lua
-Skin.lua

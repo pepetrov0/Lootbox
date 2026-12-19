@@ -1,0 +1,9 @@
+## Interface: 30300
+## Title: Lootbox
+## Notes: Sends master loot to the right people using your own filters. /lootbox
+## OptionalDeps: ElvUI
+## SavedVariables: LootboxDB
+
+Lootbox.lua
+UI.lua
+Skin.lua
