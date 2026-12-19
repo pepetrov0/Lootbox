@@ -15,6 +15,7 @@ local QUALITIES = { 2, 3, 4, 5 }
 
 local win, tab, focusBox, autoOpened
 local editing = false -- the filters tab: a short list, or the full rules
+local raidTab, withRaid -- the social panel's side tab, and whether it opened the window
 local pages, tabs, lootRows, cards, summaries = {}, {}, {}, {}, {}
 
 local function Skin(kind, frame) if ns.Skin then ns.Skin(kind, frame) end end
@@ -640,9 +641,13 @@ local function createWindow()
     close:SetScript("OnClick", function() ns.Close() end)
     Skin("close", close)
 
-    f:SetScript("OnShow", function() ns.Refresh() end)
+    f:SetScript("OnShow", function()
+        if raidTab then raidTab:SetChecked(true) end
+        ns.Refresh()
+    end)
     f:SetScript("OnHide", function()
-        autoOpened, editing = nil, false
+        autoOpened, editing, withRaid = nil, false, nil
+        if raidTab then raidTab:SetChecked(nil) end
         GameTooltip:Hide(); CloseDropDownMenus()
     end)
     return f
@@ -772,3 +777,59 @@ function ns.LootClosed()
     CloseDropDownMenus()
     if autoOpened then ns.Close() else ns.Refresh() end
 end
+
+-- a side tab on the social panel's Raid page, where the spellbook has its own.
+-- It is a child of RaidFrame, so it comes and goes with that page.
+local function createRaidTab()
+    local b = CreateFrame("CheckButton", "LootboxRaidTab", RaidFrame)
+    b:SetWidth(32); b:SetHeight(32)
+    b:SetPoint("TOPLEFT", FriendsFrame, "TOPRIGHT", ElvUI and -33 or -32, -65)
+    b.back = b:CreateTexture(nil, "BACKGROUND")
+    b.back:SetTexture("Interface\\SpellBook\\SpellBook-SkillLineTab")
+    b.back:SetWidth(64); b.back:SetHeight(64)
+    b.back:SetPoint("TOPLEFT", -3, 11)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetAllPoints()
+    b.icon:SetTexture("Interface\\Icons\\INV_Misc_Bag_10")
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b:SetCheckedTexture("Interface\\Buttons\\CheckButtonHilight")
+    b:GetCheckedTexture():SetBlendMode("ADD")
+    b:SetScript("OnClick", function()
+        PlaySound("igCharacterInfoTab")
+        GameTooltip:Hide()
+        ns.Toggle()
+        local shown = win and win:IsShown()
+        withRaid = shown
+        b:SetChecked(shown)
+    end)
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Lootbox")
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    Skin("tab", b)
+    return b
+end
+
+-- docked panels must clear the tab while it is showing
+local widened
+local function makeRoom(on)
+    if InCombatLockdown() or on == (widened ~= nil) then return end
+    if on then
+        widened = FriendsFrame:GetAttribute("UIPanelLayout-width") or FriendsFrame:GetWidth()
+    end
+    FriendsFrame:SetAttribute("UIPanelLayout-width", on and widened + 34 or widened)
+    if not on then widened = nil end
+    UpdateUIPanelPositions(FriendsFrame)
+end
+
+RaidFrame:HookScript("OnShow", function()
+    raidTab = raidTab or createRaidTab() -- made late so ElvUI is ready
+    raidTab:SetChecked(win and win:IsShown())
+    makeRoom(true)
+end)
+RaidFrame:HookScript("OnHide", function() makeRoom(false) end)
+FriendsFrame:HookScript("OnHide", function()
+    if withRaid then ns.Close() end -- only a window opened from here
+end)
