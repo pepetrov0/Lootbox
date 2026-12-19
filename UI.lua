@@ -1,5 +1,5 @@
 -- One window dressed as the spellbook and docked like the game's own panels,
--- with a side tab for the open corpse and one for the filters.
+-- with a side tab for the group's loot history and one for the filters.
 local _, ns = ...
 
 -- ElvUI's spellbook backdrop starts 8 lower than the art and is 12 shorter
@@ -13,7 +13,7 @@ local FOOTER = 34
 local LOOT_ROW, SLOT, STEP, PER_LINE = 44, 28, 36, 9
 local QUALITIES = { 2, 3, 4, 5 }
 
-local win, tab, focusBox, autoOpened
+local win, tab, focusBox
 local editing = false -- the filters tab: a short list, or the full rules
 local raidTab, withRaid -- the social panel's side tab, and whether it opened the window
 local pages, tabs, lootRows, cards, summaries = {}, {}, {}, {}, {}
@@ -268,54 +268,33 @@ local function lootRow(i)
     local page = pages.loot
     local row = card(page.body, INNER, LOOT_ROW - 3)
     row:SetPoint("TOPLEFT", 0, -(i - 1) * LOOT_ROW)
-    row.item = itemIcon(row, 32, function() GameTooltip:SetLootItem(row.slot) end)
+    row.item = itemIcon(row, 32, function() GameTooltip:SetHyperlink(row.link:match("item:[%-%d:]+")) end)
     row.item:SetPoint("LEFT", 6, 0)
     row.name = text(row, "GameFontHighlight")
-    oneLine(row.name, 178)
+    oneLine(row.name, 300)
     row.name:SetPoint("TOPLEFT", 46, -7)
-    row.why = text(row)
-    oneLine(row.why, 178)
-    row.why:SetPoint("BOTTOMLEFT", 46, 7)
-    row.to = dropdown(row, 110, function(to) ns.override(row.slot, to) end)
-    row.to:SetPoint("RIGHT", ElvUI and 2 or 10, -2)
+    row.who = text(row)
+    oneLine(row.who, 300)
+    row.who:SetPoint("BOTTOMLEFT", 46, 7)
     return row
 end
 
 local function refreshLoot()
-    local page = pages.loot
-    local plan = ns.isMasterLooter() and ns.plan() or {}
-    local going = 0
-    for i, e in ipairs(plan) do
+    local page, history = pages.loot, ns.history
+    for i = 1, #history do
+        local e = history[#history - i + 1] -- newest first
         lootRows[i] = lootRows[i] or lootRow(i)
         local row = lootRows[i]
-        row.slot = e.slot
-        row.item.icon:SetTexture(e.texture)
-        row.name:SetText(e.link)
-        UIDropDownMenu_SetText(row.to, label(e.to))
-        if e.index or e.take then
-            going = going + 1
-            row.why:SetText(e.changed and "Changed for this corpse"
-                or e.filter and (ns.db.filters[e.filter].note or "Filter " .. e.filter) or "Everything else")
-            if e.unique then row.why:SetText("Unique - " .. row.why:GetText()) end -- in front, so it isn't cut off
-            row.why:SetTextColor(0.65, 0.65, 0.65)
-        else
-            row.why:SetText("Stays: " .. e.why)
-            if e.to == false then row.why:SetTextColor(0.65, 0.65, 0.65)
-            else row.why:SetTextColor(1, 0.3, 0.3) end
-        end
+        row.link = e.link
+        row.item.icon:SetTexture(GetItemIcon(e.link) or "Interface\\Icons\\INV_Misc_QuestionMark")
+        row.name:SetText(e.count > 1 and e.link .. " x" .. e.count or e.link)
+        row.who:SetText(label(e.who) .. "  |cff999999" .. e.time .. "|r")
         row:Show()
     end
-    for i = #plan + 1, #lootRows do lootRows[i]:Hide() end
-    fit(page, lootRows, #plan * LOOT_ROW)
-    if #plan == 0 then
-        page.empty:Show()
-        page.loot:Disable()
-    else
-        page.empty:Hide()
-        if going > 0 then page.loot:Enable() else page.loot:Disable() end
-    end
-    win.subtitle:SetText(#plan == 0 and "No loot open"
-        or ("%d of %d items will be handed out"):format(going, #plan))
+    for i = #history + 1, #lootRows do lootRows[i]:Hide() end
+    fit(page, lootRows, #history * LOOT_ROW)
+    if #history == 0 then page.empty:Show() else page.empty:Hide() end
+    win.subtitle:SetText("Looted by this group: " .. #history)
 end
 
 ---------------------------------------------------------------- filters tab
@@ -504,6 +483,19 @@ local function showItems(c, f)
     return math.ceil(#ids / PER_LINE)
 end
 
+-- An item the client hasn't seen has no name until the server sends it: ask once, by tooltip.
+local query, asked = nil, {}
+local function itemLink(id)
+    local _, link = GetItemInfo(id)
+    if not link and not asked[id] then
+        asked[id] = true
+        query = query or CreateFrame("GameTooltip", "LootboxQueryTooltip", nil, "GameTooltipTemplate")
+        query:SetOwner(WorldFrame, "ANCHOR_NONE")
+        query:SetHyperlink("item:" .. id)
+    end
+    return link
+end
+
 -- one line of the short list: the note, and who receives
 local function summaryRow(i)
     local row = card(pages.filters.body, INNER, 36)
@@ -516,18 +508,23 @@ local function summaryRow(i)
     row.to = dropdown(row, 120, function(to) ns.db.filters[i].to = to; ns.Refresh() end)
     row.to:SetPoint("RIGHT", ElvUI and 2 or 10, -2)
     row:EnableMouse(true) -- hovering says what the rule does
-    row:SetScript("OnEnter", function(self)
+    local function tooltip(self)
+        self.waiting = nil
         local f = ns.db.filters[i]
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(f.note or "Filter " .. i, 1, 1, 1)
-        GameTooltip:AddLine(describe(f):gsub("the items above", "these items"), 0.8, 0.8, 0.8, true)
+        GameTooltip:AddLine(describe(f):gsub("the items above%.", "these items:"), 0.8, 0.8, 0.8, true)
         for id in pairs(f.items) do
-            local _, link = GetItemInfo(id)
-            GameTooltip:AddLine(link or "item " .. id)
+            local link = itemLink(id)
+            if not link then self.waiting = true end
+            GameTooltip:AddLine("- " .. (link or "loading..."))
         end
         GameTooltip:Show()
-    end)
-    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    row:SetScript("OnEnter", tooltip)
+    row:SetScript("OnUpdate", function(self) if self.waiting then tooltip(self) end end) -- names arriving
+    row:SetScript("OnLeave", function(self) self.waiting = nil; GameTooltip:Hide() end)
+    row:SetScript("OnHide", function(self) self.waiting = nil end)
     return row
 end
 
@@ -646,7 +643,7 @@ local function createWindow()
         ns.Refresh()
     end)
     f:SetScript("OnHide", function()
-        autoOpened, editing, withRaid = nil, false, nil
+        editing, withRaid = false, nil
         if raidTab then raidTab:SetChecked(nil) end
         GameTooltip:Hide(); CloseDropDownMenus()
     end)
@@ -688,7 +685,7 @@ local function sideTab(key, title, icon, i)
     b:SetScript("OnClick", function()
         PlaySound("igCharacterInfoTab")
         CloseDropDownMenus()
-        tab, autoOpened = key, nil -- someone browsing keeps the window after the corpse closes
+        tab = key
         ns.Refresh() -- also puts the tick back on a tab clicked twice
     end)
     b:SetScript("OnEnter", function(self)
@@ -706,10 +703,8 @@ local function build()
 
     pages.loot = createPage("Loot")
     pages.loot.empty = text(pages.loot, "GameFontNormal",
-        "Open a corpse as master looter\nand its items show up here.")
+        "Items your group loots\nshow up here.")
     pages.loot.empty:SetPoint("CENTER", 3, 16)
-    pages.loot.loot = button(pages.loot, "Loot All", 120, ns.lootAll)
-    pages.loot.loot:SetPoint("BOTTOM", 3, 6)
 
     pages.filters = createPage("Filters")
     local rest = card(pages.filters.body, INNER, 38)
@@ -762,20 +757,8 @@ end
 function ns.Toggle()
     if not ns.db then return end
     if win and win:IsShown() then return ns.Close() end
-    tab = GetNumLootItems() > 0 and ns.isMasterLooter() and "loot" or "filters"
-    open()
-end
-
-function ns.OpenForLoot()
-    local wasShown = win and win:IsShown()
     tab = "loot"
     open()
-    if not wasShown then autoOpened = true end
-end
-
-function ns.LootClosed()
-    CloseDropDownMenus()
-    if autoOpened then ns.Close() else ns.Refresh() end
 end
 
 -- a side tab on the social panel's Raid page, where the spellbook has its own.

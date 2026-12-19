@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 -- A recipient ("to") is nil = me (the master looter), false = leave on corpse, or a player name.
 local db
-local overrides = {} -- [slot] = { to = recipient }, for the open corpse only
+ns.history = {} -- what the current group looted, oldest first; not saved, so /reload empties it
 
 function ns.say(msg) DEFAULT_CHAT_FRAME:AddMessage("|cff69c0ffLootbox:|r " .. msg) end
 function ns.short(name) return name and (name:match("^([^%-]+)") or name) end
@@ -132,7 +132,7 @@ local function scanSlot(slot)
     return boe, unique
 end
 
--- What "Loot All" would do right now. The preview shows exactly this.
+-- What to do with each item on the open corpse.
 function ns.plan()
     local candidates = {}
     for i = 1, 40 do
@@ -143,17 +143,14 @@ function ns.plan()
     local list, mine = {}, {} -- mine: copies this corpse already gives me, by id
     for slot = 1, GetNumLootItems() do
         if LootSlotIsItem(slot) then -- skips coins and already looted slots
-            local texture, name, _, quality = GetLootSlotInfo(slot)
+            local _, name, _, quality = GetLootSlotInfo(slot)
             quality = quality or 0
             local link = GetLootSlotLink(slot)
             local boe, unique = scanSlot(slot)
             local id = link and tonumber(link:match("item:(%d+)"))
             local item = { id = id, quality = quality, boe = boe, unique = unique }
-            local to, filter
-            if overrides[slot] then to = overrides[slot].to
-            else to, filter = ns.route(item, db.filters, db.fallback) end
-            local e = { slot = slot, link = link or name or "?", to = to, rare = quality >= threshold,
-                texture = texture, quality = quality, filter = filter, changed = overrides[slot] ~= nil, unique = unique }
+            local to = ns.route(item, db.filters, db.fallback)
+            local e = { slot = slot, link = link or name or "?", to = to, unique = unique }
             local who = to == nil and me or to
             if who == false then
                 e.why = "set to stay"
@@ -164,6 +161,8 @@ function ns.plan()
                 if who == me then e.take = true else e.why = "below loot threshold" end
             elseif candidates[who] then
                 e.index = candidates[who]
+            elseif who == me and not next(candidates) then
+                e.take = true -- no candidates: my own loot, such as a disenchant or a lockbox
             else
                 e.why = who .. " can't receive it"
             end
@@ -193,6 +192,9 @@ function ns.lootAll()
     if not ns.isMasterLooter() then return ns.say("you are not the master looter.") end
     if GetNumLootItems() == 0 then return ns.say("open a corpse first.") end
     local tried = {}
+    for slot = 1, GetNumLootItems() do
+        if LootSlotIsCoin(slot) then LootSlot(slot) end
+    end
     for _, e in ipairs(ns.plan()) do
         if e.index then
             GiveMasterLoot(e.slot, e.index)
@@ -200,7 +202,7 @@ function ns.lootAll()
         elseif e.take then
             LootSlot(e.slot)
             tried[#tried + 1] = e
-        else
+        elseif e.to ~= false then -- "Leave on corpse" is expected, not worth a line
             ns.say("left " .. e.link .. ": " .. e.why)
         end
     end
@@ -208,14 +210,40 @@ function ns.lootAll()
     timer:Show()
 end
 
-function ns.override(slot, to)
-    overrides[slot] = { to = to }
+-- a chat format such as "%s receives loot: %sx%d." as a Lua pattern
+local function chatPattern(format)
+    return "^" .. format:gsub("[%^%$%(%)%.%[%]%*%+%-%?]", "%%%0"):gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)") .. "$"
+end
+
+-- who got what, from a loot chat line; nil for rolls and everything else
+function ns.parseLoot(msg)
+    -- the "x2" forms go first, or the single ones swallow the count into the link
+    local link, count = msg:match(chatPattern(LOOT_ITEM_SELF_MULTIPLE))
+    if link then return UnitName("player"), link, tonumber(count) end
+    link = msg:match(chatPattern(LOOT_ITEM_SELF))
+    if link then return UnitName("player"), link, 1 end
+    local who
+    who, link, count = msg:match(chatPattern(LOOT_ITEM_MULTIPLE))
+    if who then return who, link, tonumber(count) end
+    who, link = msg:match(chatPattern(LOOT_ITEM))
+    if who then return who, link, 1 end
+end
+
+local function inGroup() return GetNumRaidMembers() > 0 or GetNumPartyMembers() > 0 end
+
+local function record(msg)
+    if not inGroup() then return end
+    local who, link, count = ns.parseLoot(msg)
+    if not who then return end
+    local _, _, quality = GetItemInfo(link)
+    if quality and quality < GetLootThreshold() then return end -- greys and the like
+    table.insert(ns.history, { who = ns.short(who), link = link, count = count, time = date("%H:%M") })
     ns.Refresh()
 end
 
 local events = CreateFrame("Frame")
-for _, e in ipairs({ "ADDON_LOADED", "LOOT_OPENED", "LOOT_SLOT_CLEARED", "LOOT_CLOSED",
-    "UPDATE_MASTER_LOOT_LIST", "RAID_ROSTER_UPDATE", "PARTY_MEMBERS_CHANGED" }) do
+for _, e in ipairs({ "ADDON_LOADED", "CHAT_MSG_LOOT", "LOOT_OPENED", "LOOT_CLOSED",
+    "RAID_ROSTER_UPDATE", "PARTY_MEMBERS_CHANGED" }) do
     events:RegisterEvent(e)
 end
 events:SetScript("OnEvent", function(_, event, arg1)
@@ -225,20 +253,14 @@ events:SetScript("OnEvent", function(_, event, arg1)
         db = LootboxDB
         upgrade(db.filters)
         ns.db = db
+    elseif event == "CHAT_MSG_LOOT" then
+        record(arg1)
     elseif event == "LOOT_OPENED" then
-        overrides = {}
-        -- only pop up when there is something to hand out, not on herbs, skinning or junk
-        if ns.isMasterLooter() then
-            for _, e in ipairs(ns.plan()) do
-                if e.rare then return ns.OpenForLoot() end
-            end
-        end
-        ns.Refresh()
+        if ns.isMasterLooter() then ns.lootAll() end
     elseif event == "LOOT_CLOSED" then
-        overrides = {}
         timer:Hide()
-        ns.LootClosed()
     else
+        if not inGroup() then ns.history = {} end
         ns.Refresh()
     end
 end)
