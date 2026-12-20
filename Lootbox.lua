@@ -2,9 +2,11 @@ local ADDON, ns = ...
 
 -- A recipient ("to") is nil = me (the master looter), false = leave on corpse, or a player name.
 local db
-ns.history = {} -- what the current group looted, oldest first; not saved, so /reload empties it
+ns.history = {} -- what I handed out to this group, oldest first; not saved, so /reload empties it
 
-function ns.say(msg) DEFAULT_CHAT_FRAME:AddMessage("|cff69c0ffLootbox:|r " .. msg) end
+local TAG = "|cff33ff99Lootbox|r"
+local ADDON_VERSION = GetAddOnMetadata("Lootbox", "Version") or "?"
+function ns.say(msg) DEFAULT_CHAT_FRAME:AddMessage(TAG .. " " .. msg) end
 function ns.short(name) return name and (name:match("^([^%-]+)") or name) end
 
 -- First filter that matches wins. A filter matches its quality/BoE/unique rule or any item on its list.
@@ -210,40 +212,34 @@ function ns.lootAll()
     timer:Show()
 end
 
--- a chat format such as "%s receives loot: %sx%d." as a Lua pattern
-local function chatPattern(format)
-    return "^" .. format:gsub("[%^%$%(%)%.%[%]%*%+%-%?]", "%%%0"):gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)") .. "$"
+-- Every hand-out is logged once the slot empties, so a refused one is not; the hooks also see manual ones.
+local given = {} -- by loot slot
+local function giving(slot, who)
+    if not (ns.isMasterLooter() and LootSlotIsItem(slot)) then return end
+    local link = GetLootSlotLink(slot)
+    if not link or GetItemFamily(link) == 8192 then return end -- emblems: currency, everyone gets their own
+    local _, _, count = GetLootSlotInfo(slot)
+    given[slot] = { link = link, who = ns.short(who), count = count or 1 }
 end
+hooksecurefunc("GiveMasterLoot", function(slot, index) giving(slot, GetMasterLootCandidate(index)) end)
+hooksecurefunc("LootSlot", function(slot) giving(slot, UnitName("player")) end)
 
--- who got what, from a loot chat line; nil for rolls and everything else
-function ns.parseLoot(msg)
-    -- the "x2" forms go first, or the single ones swallow the count into the link
-    local link, count = msg:match(chatPattern(LOOT_ITEM_SELF_MULTIPLE))
-    if link then return UnitName("player"), link, tonumber(count) end
-    link = msg:match(chatPattern(LOOT_ITEM_SELF))
-    if link then return UnitName("player"), link, 1 end
-    local who
-    who, link, count = msg:match(chatPattern(LOOT_ITEM_MULTIPLE))
-    if who then return who, link, tonumber(count) end
-    who, link = msg:match(chatPattern(LOOT_ITEM))
-    if who then return who, link, 1 end
+local function logGiven(slot)
+    local g = given[slot]
+    if not g then return end
+    given[slot] = nil
+    if not g.who then return end
+    ns.say(g.link .. " given to " .. g.who .. ".")
+    g.time = date("%H:%M")
+    table.insert(ns.history, g)
+    ns.Refresh()
 end
 
 local function inGroup() return GetNumRaidMembers() > 0 or GetNumPartyMembers() > 0 end
 
-local function record(msg)
-    if not inGroup() then return end
-    local who, link, count = ns.parseLoot(msg)
-    if not who then return end
-    local _, _, quality = GetItemInfo(link)
-    if quality and quality < GetLootThreshold() then return end -- greys and the like
-    table.insert(ns.history, { who = ns.short(who), link = link, count = count, time = date("%H:%M") })
-    ns.Refresh()
-end
-
 local events = CreateFrame("Frame")
-for _, e in ipairs({ "ADDON_LOADED", "CHAT_MSG_LOOT", "LOOT_OPENED", "LOOT_CLOSED",
-    "RAID_ROSTER_UPDATE", "PARTY_MEMBERS_CHANGED" }) do
+for _, e in ipairs({ "ADDON_LOADED", "LOOT_OPENED", "LOOT_CLOSED",
+    "LOOT_SLOT_CLEARED",    "RAID_ROSTER_UPDATE", "PARTY_MEMBERS_CHANGED" }) do
     events:RegisterEvent(e)
 end
 events:SetScript("OnEvent", function(_, event, arg1)
@@ -252,13 +248,17 @@ events:SetScript("OnEvent", function(_, event, arg1)
         LootboxDB = LootboxDB or { filters = {} }
         db = LootboxDB
         upgrade(db.filters)
+        db.minimap = db.minimap or {}
         ns.db = db
-    elseif event == "CHAT_MSG_LOOT" then
-        record(arg1)
+        ns.say("v" .. ADDON_VERSION .. " loaded. /lootbox to open it.")
     elseif event == "LOOT_OPENED" then
+        given = {}
         if ns.isMasterLooter() then ns.lootAll() end
+    elseif event == "LOOT_SLOT_CLEARED" then
+        logGiven(arg1)
     elseif event == "LOOT_CLOSED" then
         timer:Hide()
+        given = {}
     else
         if not inGroup() then ns.history = {} end
         ns.Refresh()
@@ -268,5 +268,8 @@ end)
 SLASH_LOOTBOX1 = "/lootbox"
 SLASH_LOOTBOX2 = "/lb"
 SlashCmdList.LOOTBOX = function(arg)
-    if strtrim(arg):lower() == "loot" then ns.lootAll() else ns.Toggle() end
+    arg = strtrim(arg):lower()
+    if arg == "loot" then ns.lootAll()
+    elseif arg == "minimap" then ns.ShowMinimapButton()
+    else ns.Toggle() end
 end

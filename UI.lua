@@ -10,12 +10,12 @@ local LEFT, FULL, SCROLLBAR = 26, 386, 22
 local INNER = FULL - SCROLLBAR -- what every card layout must fit in
 local TOP, BOTTOM = 76 - DROP, ElvUI and 12 or 16 -- the parchment
 local FOOTER = 34
-local LOOT_ROW, SLOT, STEP, PER_LINE = 44, 28, 36, 9
+local LOOT_ROW, PER_PAGE, SLOT, STEP, PER_LINE = 44, 7, 28, 36, 9
 local QUALITIES = { 2, 3, 4, 5 }
 
 local win, tab, focusBox
+local lootPage = 1 -- the newest
 local editing = false -- the filters tab: a short list, or the full rules
-local raidTab, withRaid -- the social panel's side tab, and whether it opened the window
 local pages, tabs, lootRows, cards, summaries = {}, {}, {}, {}, {}
 
 local function Skin(kind, frame) if ns.Skin then ns.Skin(kind, frame) end end
@@ -264,37 +264,112 @@ local function fit(page, cards, height)
     for _, c in ipairs(cards) do c:SetWidth(width) end
 end
 
+-- a mailbox row: the item in the mail window's slot, who and what beside it, a rule underneath
 local function lootRow(i)
-    local page = pages.loot
-    local row = card(page.body, INNER, LOOT_ROW - 3)
-    row:SetPoint("TOPLEFT", 0, -(i - 1) * LOOT_ROW)
-    row.item = itemIcon(row, 32, function() GameTooltip:SetHyperlink(row.link:match("item:[%-%d:]+")) end)
-    row.item:SetPoint("LEFT", 6, 0)
-    row.name = text(row, "GameFontHighlight")
-    oneLine(row.name, 300)
-    row.name:SetPoint("TOPLEFT", 46, -7)
-    row.who = text(row)
-    oneLine(row.who, 300)
-    row.who:SetPoint("BOTTOMLEFT", 46, 7)
+    local row = CreateFrame("Button", nil, pages.loot)
+    row:SetWidth(FULL); row:SetHeight(LOOT_ROW)
+    row:SetPoint("TOPLEFT", LEFT, -4 - (i - 1) * LOOT_ROW)
+    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    local rule = row:CreateTexture(nil, "ARTWORK")
+    rule:SetTexture(0.35, 0.2, 0.05, 0.4)
+    rule:SetHeight(1)
+    rule:SetPoint("BOTTOMLEFT")
+    rule:SetPoint("BOTTOMRIGHT")
+    local function tooltip()
+        GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+        GameTooltip:SetHyperlink(row.link:match("item:[%-%d:]+"))
+        GameTooltip:Show()
+    end
+    row:SetScript("OnEnter", tooltip)
+    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    local slot = row:CreateTexture(nil, "BACKGROUND")
+    slot:SetTexture("Interface\\Buttons\\UI-EmptySlot")
+    slot:SetWidth(64); slot:SetHeight(64)
+    slot:SetPoint("CENTER", row, "LEFT", 23, 0)
+    slot:SetVertexColor(1, 0.82, 0) -- gold, as around a mail
+    Skin("slot", slot)
+    row.item = itemIcon(row, 36, function() GameTooltip:SetHyperlink(row.link:match("item:[%-%d:]+")) end)
+    row.item:SetPoint("LEFT", 5, 0)
+    row.count = text(row.item, "NumberFontNormal")
+    row.count:SetPoint("BOTTOMRIGHT", -2, 2)
+
+    row.who = text(row, "GameFontNormal")
+    oneLine(row.who, 260)
+    row.who:SetPoint("TOPLEFT", 50, -9)
+    row.who:SetTextColor(0.8, 0.55, 0) -- darker gold, readable on parchment; class colours override it
+    row.name = text(row)
+    oneLine(row.name, FULL - 58)
+    row.name:SetPoint("TOPLEFT", 50, -24)
+    row.time = text(row, "GameFontNormalSmall")
+    row.time:SetPoint("TOPRIGHT", -8, -10)
+    row.time:SetTextColor(GREEN_FONT_COLOR.r, GREEN_FONT_COLOR.g, GREEN_FONT_COLOR.b)
     return row
 end
 
 local function refreshLoot()
     local page, history = pages.loot, ns.history
-    for i = 1, #history do
-        local e = history[#history - i + 1] -- newest first
+    local last = math.max(1, math.ceil(#history / PER_PAGE))
+    lootPage = math.max(1, math.min(lootPage, last))
+    for i = 1, PER_PAGE do
         lootRows[i] = lootRows[i] or lootRow(i)
         local row = lootRows[i]
-        row.link = e.link
-        row.item.icon:SetTexture(GetItemIcon(e.link) or "Interface\\Icons\\INV_Misc_QuestionMark")
-        row.name:SetText(e.count > 1 and e.link .. " x" .. e.count or e.link)
-        row.who:SetText(label(e.who) .. "  |cff999999" .. e.time .. "|r")
-        row:Show()
+        local e = history[#history - (lootPage - 1) * PER_PAGE - i + 1] -- newest first
+        if e then
+            row.link = e.link
+            row.item.icon:SetTexture(GetItemIcon(e.link) or "Interface\\Icons\\INV_Misc_QuestionMark")
+            row.count:SetText(e.count > 1 and e.count or "")
+            row.name:SetText(e.link)
+            row.who:SetText(label(e.who))
+            row.time:SetText(e.time)
+            row:Show()
+        else
+            row:Hide()
+        end
     end
-    for i = #history + 1, #lootRows do lootRows[i]:Hide() end
-    fit(page, lootRows, #history * LOOT_ROW)
+    if lootPage > 1 then page.prev:Enable() else page.prev:Disable() end
+    if lootPage < last then page.next:Enable() else page.next:Disable() end
     if #history == 0 then page.empty:Show() else page.empty:Hide() end
-    win.subtitle:SetText("Looted by this group: " .. #history)
+    win.subtitle:SetText("Handed out: " .. #history)
+end
+
+local function turn(step)
+    lootPage = lootPage + step
+    ns.Refresh()
+end
+
+-- the mailbox's Prev and Next
+local function pageButton(page, dir, str, step)
+    local b = CreateFrame("Button", nil, page)
+    b:SetWidth(32); b:SetHeight(32)
+    local path = "Interface\\Buttons\\UI-SpellbookIcon-" .. dir .. "Page-"
+    b:SetNormalTexture(path .. "Up")
+    b:SetPushedTexture(path .. "Down")
+    b:SetDisabledTexture(path .. "Disabled")
+    b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    b:SetScript("OnClick", function() PlaySound("igMainMenuOptionCheckBoxOn"); turn(step) end)
+    local t = text(b, "GameFontNormal", str)
+    if step < 0 then
+        b:SetPoint("BOTTOMLEFT", LEFT, 1)
+        t:SetPoint("LEFT", b, "RIGHT", 2, 0)
+    else
+        b:SetPoint("BOTTOMRIGHT", -(WIDTH - LEFT - FULL), 1)
+        t:SetPoint("RIGHT", b, "LEFT", -2, 0)
+    end
+    Skin(dir == "Prev" and "prev" or "next", b)
+    return b
+end
+
+local function createInbox()
+    local page = CreateFrame("Frame", nil, win)
+    page:SetPoint("TOPLEFT", 0, -TOP)
+    page:SetPoint("BOTTOMRIGHT", 0, BOTTOM)
+    page.prev = pageButton(page, "Prev", "Prev", -1)
+    page.next = pageButton(page, "Next", "Next", 1)
+    page:EnableMouseWheel(true)
+    page:SetScript("OnMouseWheel", function(_, delta) turn(-delta) end)
+    page:Hide()
+    return page
 end
 
 ---------------------------------------------------------------- filters tab
@@ -597,7 +672,7 @@ local ROWS = { { "Top", 4, 88, 84 }, { "Top", 88, 256, 168 * STRETCH }, { "Bot",
 local function createWindow()
     local f = CreateFrame("Frame", "LootboxFrame", UIParent)
     f:SetWidth(WIDTH); f:SetHeight(HEIGHT)
-    f.art = {}
+    f.art, f.left = {}, {} -- left: the pieces that differ between the spellbook and the mailbox
     local y = 0
     for _, r in ipairs(ROWS) do
         local x = 0
@@ -608,6 +683,7 @@ local function createWindow()
             t:SetWidth(c[5]); t:SetHeight(r[4])
             t:SetPoint("TOPLEFT", x, -y)
             f.art[#f.art + 1] = t
+            if c[1] == "Left" then f.left[t] = r[1] end
             x = x + c[5]
         end
         y = y + r[4]
@@ -638,13 +714,9 @@ local function createWindow()
     close:SetScript("OnClick", function() ns.Close() end)
     Skin("close", close)
 
-    f:SetScript("OnShow", function()
-        if raidTab then raidTab:SetChecked(true) end
-        ns.Refresh()
-    end)
+    f:SetScript("OnShow", function() ns.Refresh() end)
     f:SetScript("OnHide", function()
-        editing, withRaid = false, nil
-        if raidTab then raidTab:SetChecked(nil) end
+        editing = false
         GameTooltip:Hide(); CloseDropDownMenus()
     end)
     return f
@@ -701,9 +773,9 @@ end
 local function build()
     win = createWindow()
 
-    pages.loot = createPage("Loot")
+    pages.loot = createInbox()
     pages.loot.empty = text(pages.loot, "GameFontNormal",
-        "Items your group loots\nshow up here.")
+        "Items you hand out as\nmaster looter show up here.")
     pages.loot.empty:SetPoint("CENTER", 3, 16)
 
     pages.filters = createPage("Filters")
@@ -739,6 +811,9 @@ function ns.Refresh()
         if key == tab then page:Show() else page:Hide() end
         tabs[key]:SetChecked(key == tab)
     end
+    -- the loot tab is an inbox, so it gets the mail window's parchment
+    local art = tab == "loot" and "ItemTextFrame\\UI-ItemText-" or "Spellbook\\UI-SpellbookPanel-"
+    for t, half in pairs(win.left) do t:SetTexture("Interface\\" .. art .. half .. "Left") end
     if tab == "loot" then refreshLoot() else refreshFilters() end
 end
 
@@ -761,58 +836,69 @@ function ns.Toggle()
     open()
 end
 
--- a side tab on the social panel's Raid page, where the spellbook has its own.
--- It is a child of RaidFrame, so it comes and goes with that page.
-local function createRaidTab()
-    local b = CreateFrame("CheckButton", "LootboxRaidTab", RaidFrame)
-    b:SetWidth(32); b:SetHeight(32)
-    b:SetPoint("TOPLEFT", FriendsFrame, "TOPRIGHT", ElvUI and -33 or -32, -65)
-    b.back = b:CreateTexture(nil, "BACKGROUND")
-    b.back:SetTexture("Interface\\SpellBook\\SpellBook-SkillLineTab")
-    b.back:SetWidth(64); b.back:SetHeight(64)
-    b.back:SetPoint("TOPLEFT", -3, 11)
-    b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetAllPoints()
-    b.icon:SetTexture("Interface\\Icons\\INV_Misc_Bag_10")
-    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-    b:SetCheckedTexture("Interface\\Buttons\\CheckButtonHilight")
-    b:GetCheckedTexture():SetBlendMode("ADD")
-    b:SetScript("OnClick", function()
-        PlaySound("igCharacterInfoTab")
-        GameTooltip:Hide()
-        ns.Toggle()
-        local shown = win and win:IsShown()
-        withRaid = shown
-        b:SetChecked(shown)
+---------------------------------------------------------------- minimap button
+
+local mini
+
+local function placeMinimap()
+    local angle = math.rad(ns.db.minimap.angle or 200)
+    mini:SetPoint("CENTER", Minimap, "CENTER", 80 * math.cos(angle), 80 * math.sin(angle))
+end
+
+local function followCursor()
+    local x, y = GetCursorPosition()
+    local mx, my = Minimap:GetCenter()
+    local scale = Minimap:GetEffectiveScale()
+    ns.db.minimap.angle = math.deg(math.atan2(y / scale - my, x / scale - mx))
+    placeMinimap()
+end
+
+local function createMinimapButton()
+    local b = CreateFrame("Button", "LootboxMinimapButton", Minimap)
+    b:SetWidth(31); b:SetHeight(31)
+    b:SetFrameStrata("MEDIUM"); b:SetFrameLevel(8)
+    local icon = b:CreateTexture(nil, "BACKGROUND")
+    icon:SetTexture("Interface\\Icons\\INV_Misc_Bag_10")
+    icon:SetWidth(20); icon:SetHeight(20)
+    icon:SetPoint("TOPLEFT", 7, -5)
+    local ring = b:CreateTexture(nil, "OVERLAY")
+    ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    ring:SetWidth(53); ring:SetHeight(53)
+    ring:SetPoint("TOPLEFT")
+    b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+    b:RegisterForClicks("LeftButtonUp", "MiddleButtonUp")
+    b:SetScript("OnClick", function(self, click)
+        if click ~= "MiddleButton" then return ns.Toggle() end
+        ns.db.minimap.hide = true
+        self:Hide()
+        ns.say("minimap button hidden. /lb minimap shows it again.")
     end)
+    b:RegisterForDrag("LeftButton")
+    b:SetScript("OnDragStart", function(self) GameTooltip:Hide(); self:SetScript("OnUpdate", followCursor) end)
+    b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
     b:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:SetText("Lootbox")
+        GameTooltip:AddLine("Click to open. Drag to move.", 0.8, 0.8, 0.8)
+        GameTooltip:AddLine("Middle-click to hide.", 0.8, 0.8, 0.8)
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    Skin("tab", b)
     return b
 end
 
--- docked panels must clear the tab while it is showing
-local widened
-local function makeRoom(on)
-    if InCombatLockdown() or on == (widened ~= nil) then return end
-    if on then
-        widened = FriendsFrame:GetAttribute("UIPanelLayout-width") or FriendsFrame:GetWidth()
-    end
-    FriendsFrame:SetAttribute("UIPanelLayout-width", on and widened + 34 or widened)
-    if not on then widened = nil end
-    UpdateUIPanelPositions(FriendsFrame)
+local function showMinimapButton()
+    if ns.db.minimap.hide then return end
+    mini = mini or createMinimapButton()
+    placeMinimap()
+    mini:Show()
 end
 
-RaidFrame:HookScript("OnShow", function()
-    raidTab = raidTab or createRaidTab() -- made late so ElvUI is ready
-    raidTab:SetChecked(win and win:IsShown())
-    makeRoom(true)
-end)
-RaidFrame:HookScript("OnHide", function() makeRoom(false) end)
-FriendsFrame:HookScript("OnHide", function()
-    if withRaid then ns.Close() end -- only a window opened from here
-end)
+function ns.ShowMinimapButton()
+    ns.db.minimap.hide = nil
+    showMinimapButton()
+end
+
+local login = CreateFrame("Frame")
+login:RegisterEvent("PLAYER_LOGIN")
+login:SetScript("OnEvent", showMinimapButton)

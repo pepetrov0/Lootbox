@@ -20,6 +20,9 @@ function skins.tab(b)
     b.icon:SetTexCoord(unpack(E.TexCoords))
 end
 function skins.card(f) f:SetTemplate("Transparent") end
+function skins.slot(t) t:SetTexture(nil) end -- the mailbox's square; ElvUI frames the icon itself
+function skins.prev(b) S:HandleNextPrevButton(b, "left") end
+function skins.next(b) S:HandleNextPrevButton(b, "right") end
 function skins.close(b) S:HandleCloseButton(b) end
 function skins.button(b) S:HandleButton(b) end
 function skins.scroll(bar) S:HandleScrollBar(bar) end
