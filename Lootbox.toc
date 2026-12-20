@@ -1,7 +1,7 @@
 ## Interface: 30300
 ## Title: Lootbox
 ## Author: Petar Petrov
-## Version: 1.1.1
+## Version: 1.1.2
 ## Notes: Sends master loot to the right people using your own filters. /lootbox
 ## OptionalDeps: ElvUI
 ## SavedVariables: LootboxDB

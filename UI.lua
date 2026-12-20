@@ -334,7 +334,7 @@ local function itemSlot(c, n)
             GameTooltip:AddLine("Drag it here, or click to shift-click or type it.", 0.8, 0.8, 0.8, true)
         end
     end)
-    b:SetPoint("TOPLEFT", 12 + (n - 1) % PER_LINE * STEP, -170 - math.floor((n - 1) / PER_LINE) * STEP)
+    b:SetPoint("TOPLEFT", 12 + (n - 1) % PER_LINE * STEP, -176 - math.floor((n - 1) / PER_LINE) * STEP)
     b.plus = text(b, "GameFontNormalLarge", "+")
     b.plus:SetPoint("CENTER")
     local function click(self)
@@ -392,9 +392,10 @@ local function filterCard(i)
         if f then f.note = note ~= "" and note or nil end
     end)
     Skin("edit", c.note)
-    text(c, "GameFontNormalSmall", "Give to"):SetPoint("TOPLEFT", 14, -43)
+    local give = text(c, "GameFontNormalSmall", "Give to")
+    give:SetPoint("LEFT", c, "TOPLEFT", 12, -47)
     c.to = recipients(c, 140, function(to) filter().to = to; ns.Refresh() end)
-    c.to:SetPoint("TOPLEFT", 46, -34)
+    c.to:SetPoint("TOPLEFT", give, "RIGHT", -10, 13) -- its box starts ~18 in, centred 13 down
     -- the three header buttons are placed by their centres: their art has uneven padding
 
     local remove = CreateFrame("Button", nil, c, "UIPanelCloseButton")
@@ -422,17 +423,17 @@ local function filterCard(i)
     local x = 8
     for _, q in ipairs(QUALITIES) do -- the same gap after each label, however long it is
         local str = ITEM_QUALITY_COLORS[q].hex .. _G["ITEM_QUALITY" .. q .. "_DESC"] .. "|r"
-        x = x + 18 + check(q, str, x, -86, function(f) f.quality[q] = not f.quality[q] or nil end)
+        x = x + 18 + check(q, str, x, -92, function(f) f.quality[q] = not f.quality[q] or nil end)
     end
-    local boe = check("boe", "Only if bind on equip/use", 8, -106, function(f) f.boe = not f.boe or nil end)
-    check("unique", "Only if unique", 26 + boe, -106, function(f) f.unique = not f.unique or nil end)
+    local boe = check("boe", "Only if bind on equip/use", 8, -112, function(f) f.boe = not f.boe or nil end)
+    check("unique", "Only if unique", 26 + boe, -112, function(f) f.unique = not f.unique or nil end)
 
     local divider = c:CreateTexture(nil, "ARTWORK")
     divider:SetTexture(1, 0.82, 0, 0.2)
     divider:SetHeight(1)
-    divider:SetPoint("TOPLEFT", 10, -138)
-    divider:SetPoint("TOPRIGHT", -10, -138)
-    text(c, "GameFontNormalSmall", "Or any of these items"):SetPoint("TOPLEFT", 12, -148)
+    divider:SetPoint("TOPLEFT", 10, -144)
+    divider:SetPoint("TOPRIGHT", -10, -144)
+    text(c, "GameFontNormalSmall", "Or any of these items"):SetPoint("TOPLEFT", 12, -154)
 
     c.summary = text(c)
     c.summary:SetPoint("BOTTOMLEFT", 14, 9)
@@ -561,7 +562,7 @@ local function refreshCard(i, f, y)
 
     local lines = showItems(c, f)
     c.summary:SetText(describe(f, "the items above."))
-    local height = 194 + lines * STEP
+    local height = 200 + lines * STEP
     c:SetHeight(height)
     c:ClearAllPoints()
     c:SetPoint("TOPLEFT", 0, -y)
