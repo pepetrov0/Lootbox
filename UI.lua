@@ -268,9 +268,10 @@ end
 local function lootRow(i)
     local row = CreateFrame("Button", nil, pages.loot)
     row:SetWidth(FULL); row:SetHeight(LOOT_ROW)
-    row:SetPoint("TOPLEFT", LEFT, -4 - (i - 1) * LOOT_ROW)
+    row:SetPoint("TOPLEFT", LEFT, (ElvUI and 3 or -4) - (i - 1) * LOOT_ROW) -- level with ElvUI's inbox
     row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
     local rule = row:CreateTexture(nil, "ARTWORK")
+    row.rule = rule
     rule:SetTexture(0.35, 0.2, 0.05, 0.4)
     rule:SetHeight(1)
     rule:SetPoint("BOTTOMLEFT")
@@ -304,6 +305,7 @@ local function lootRow(i)
     row.time = text(row, "GameFontNormalSmall")
     row.time:SetPoint("TOPRIGHT", -8, -10)
     row.time:SetTextColor(GREEN_FONT_COLOR.r, GREEN_FONT_COLOR.g, GREEN_FONT_COLOR.b)
+    Skin("row", row)
     return row
 end
 
@@ -317,6 +319,8 @@ local function refreshLoot()
         local e = history[#history - (lootPage - 1) * PER_PAGE - i + 1] -- newest first
         if e then
             row.link = e.link
+            row.item.link = e.link
+            Skin("quality", row.item)
             row.item.icon:SetTexture(GetItemIcon(e.link) or "Interface\\Icons\\INV_Misc_QuestionMark")
             row.count:SetText(e.count > 1 and e.count or "")
             row.name:SetText(e.link)
@@ -383,6 +387,7 @@ local function arrow(parent, dir, onClick)
     b:SetDisabledTexture(path .. "Disabled")
     b:SetHighlightTexture(path .. "Highlight", "ADD")
     b:SetScript("OnClick", onClick)
+    Skin(dir:lower(), b)
     return b
 end
 
@@ -468,6 +473,7 @@ local function filterCard(i)
         local f, note = filter(), strtrim(self:GetText())
         if f then f.note = note ~= "" and note or nil end
     end)
+    Skin("edit", c.note)
     text(c, "GameFontNormalSmall", "Give to"):SetPoint("TOPLEFT", 14, -43)
     c.to = dropdown(c, 140, function(to) filter().to = to; ns.Refresh() end)
     c.to:SetPoint("TOPLEFT", 46, -34)

@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 -- A recipient ("to") is nil = me (the master looter), false = leave on corpse, or a player name.
 local db
-ns.history = {} -- what I handed out to this group, oldest first; not saved, so /reload empties it
+ns.history = {} -- what I handed out to this group, oldest first; saved, so it survives /reload
 
 local TAG = "|cff33ff99Lootbox|r"
 local ADDON_VERSION = GetAddOnMetadata("Lootbox", "Version") or "?"
@@ -237,9 +237,52 @@ end
 
 local function inGroup() return GetNumRaidMembers() > 0 or GetNumPartyMembers() > 0 end
 
+local function groupNames()
+    local names, raid = {}, GetNumRaidMembers()
+    for i = 1, raid > 0 and raid or GetNumPartyMembers() do
+        local name
+        if raid > 0 then name = GetRaidRosterInfo(i) else name = UnitName("party" .. i) end
+        if name and name ~= UnitName("player") then names[ns.short(name)] = true end
+    end
+    return names
+end
+
+-- Whatever was assigned to someone who has left goes back to the master looter.
+-- db.members is saved, so this also catches those who left while I was away. A typed name that
+-- never was in the group is kept.
+local function release()
+    local here, before = groupNames(), db.members or {}
+    db.members = here
+    local function gone(to) return to and before[to] and not here[to] end
+    local function warn(to, what) ns.say(to .. " left the group: " .. what .. " to the master looter again.") end
+    for i, f in ipairs(db.filters) do
+        if gone(f.to) then
+            warn(f.to, '"' .. (f.note or "Filter " .. i) .. '" goes')
+            f.to = nil
+        end
+    end
+    if gone(db.fallback) then
+        warn(db.fallback, "everything else goes")
+        db.fallback = nil
+    end
+end
+
+-- The roster can read empty for a moment while logging in, so wait before acting on who is missing.
+local leaving = CreateFrame("Frame")
+leaving:Hide()
+leaving:SetScript("OnUpdate", function(self, elapsed)
+    self.left = self.left - elapsed
+    if self.left > 0 then return end
+    self:Hide()
+    if not inGroup() then wipe(ns.history) end
+    release()
+    ns.Refresh()
+end)
+
 local events = CreateFrame("Frame")
 for _, e in ipairs({ "ADDON_LOADED", "LOOT_OPENED", "LOOT_CLOSED",
-    "LOOT_SLOT_CLEARED",    "RAID_ROSTER_UPDATE", "PARTY_MEMBERS_CHANGED" }) do
+    "LOOT_SLOT_CLEARED", "PLAYER_ENTERING_WORLD",
+    "RAID_ROSTER_UPDATE", "PARTY_MEMBERS_CHANGED" }) do
     events:RegisterEvent(e)
 end
 events:SetScript("OnEvent", function(_, event, arg1)
@@ -249,6 +292,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
         db = LootboxDB
         upgrade(db.filters)
         db.minimap = db.minimap or {}
+        db.history = db.history or {}
+        ns.history = db.history
         ns.db = db
         ns.say("v" .. ADDON_VERSION .. " loaded. /lootbox to open it.")
     elseif event == "LOOT_OPENED" then
@@ -260,7 +305,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
         timer:Hide()
         given = {}
     else
-        if not inGroup() then ns.history = {} end
+        -- not restarted while running, or a busy raid's roster events would put it off forever
+        if not leaving:IsShown() then leaving.left = 5; leaving:Show() end
         ns.Refresh()
     end
 end)
