@@ -36,7 +36,6 @@ function LootSlotIsItem() return true end
 function GetLootSlotInfo(slot) return nil, "x", 1, loot[slot][2] end
 function GetLootSlotLink(slot) return "item:" .. loot[slot][1] end
 function GetItemFamily(link) for _, l in ipairs(loot) do if "item:" .. l[1] == link then return l[3] or 0 end end end
-function GetItemCount() return 0 end
 WorldFrame = {}
 local make = CreateFrame
 function CreateFrame(...) local f = make(...); f.NumLines = function() return 0 end; return f end

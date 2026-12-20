@@ -43,15 +43,14 @@ function ns.isMasterLooter()
     return party == 0
 end
 
--- "Unique" or "Unique (20)" gives how many one player may own. Unique-Equipped doesn't limit that.
+-- "Unique" or "Unique (20)"; Unique-Equipped doesn't limit how many one player may own.
 local uniquePattern
-local function uniqueLimit(line)
-    if line == ITEM_UNIQUE then return 1 end
-    uniquePattern = uniquePattern or "^" .. ITEM_UNIQUE_MULTIPLE:gsub("[%(%)]", "%%%0"):gsub("%%d", "(%%d+)") .. "$"
-    return tonumber(line:match(uniquePattern))
+local function isUnique(line)
+    uniquePattern = uniquePattern or "^" .. ITEM_UNIQUE_MULTIPLE:gsub("[%(%)]", "%%%0"):gsub("%%d", "%%d+") .. "$"
+    return line == ITEM_UNIQUE or line:find(uniquePattern) ~= nil
 end
 
--- what only the tooltip knows: bind on equip or use (both "boe"), and the unique limit
+-- what only the tooltip knows: bind on equip or use (both "boe"), and unique
 local scan
 local scanLines = {} -- the tooltip's left column, looked up once
 local function scanSlot(slot)
@@ -59,7 +58,7 @@ local function scanSlot(slot)
     scan:SetOwner(WorldFrame, "ANCHOR_NONE")
     scan:ClearLines()
     scan:SetLootItem(slot)
-    local boe, unique = false, nil
+    local boe, unique = false, false
     for i = 2, scan:NumLines() do
         local line = scanLines[i]
         if not line then
@@ -68,17 +67,16 @@ local function scanSlot(slot)
         end
         line = line and line:GetText()
         if line == ITEM_BIND_ON_EQUIP or line == ITEM_BIND_ON_USE then boe = true
-        elseif line then unique = unique or uniqueLimit(line) end
+        elseif line then unique = unique or isUnique(line) end
     end
     return boe, unique
 end
 
 -- What to do with each item on the open corpse.
--- reused from corpse to corpse; mine: copies this corpse already gives me, by id
-local candidates, mine, list = {}, {}, {}
+-- reused from corpse to corpse
+local candidates, list = {}, {}
 function ns.plan()
     wipe(candidates)
-    wipe(mine)
     for i = 1, 40 do
         local name = ns.short(GetMasterLootCandidate(i))
         if name then candidates[name] = i end
@@ -107,8 +105,6 @@ function ns.plan()
                 e.take = true -- emblems: everyone loots their own
             elseif who == false then
                 e.why = "set to stay"
-            elseif (who == me or (direct and not match)) and unique and id and GetItemCount(id, true) + (mine[id] or 0) >= unique then
-                e.why = "you already have " .. (unique == 1 and "one" or unique) -- only my own bags can be checked
             elseif direct and (who == me or not match) then
                 e.take = true
             elseif not direct and candidates[who] then
@@ -116,7 +112,6 @@ function ns.plan()
             else
                 e.why = who .. (quality < threshold and " can't get it: below loot threshold" or " can't receive it")
             end
-            if id and (e.take or (e.index and who == me)) then mine[id] = (mine[id] or 0) + 1 end
         end
     end
     for i = #list, count + 1, -1 do list[i] = nil end

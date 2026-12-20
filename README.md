@@ -58,13 +58,12 @@ Some loot can't be handed out through master loot, or shouldn't be:
 | Coins | Looted as usual |
 | Emblems | You loot your own |
 | Items below the loot threshold, or in chests and on skinned corpses with nobody to pick | You take them, unless a filter assigns them to someone else or they are set to stay |
-| Unique items you already have the maximum of | Left on the corpse |
 | Items whose recipient can't receive them | Left on the corpse |
 
 Lootbox says in chat what it gave out, and why it left something behind.
 
 > [!NOTE]
-> Auto loot only acts while you are the master looter. It can only check your own bags for unique items, so if another player already has one, the item stays on the corpse and you get a message.
+> Auto loot only acts while you are the master looter. If someone, you included, can't take a unique item because they already have it, it stays on the corpse and you get a message.
 
 ## Commands
 
