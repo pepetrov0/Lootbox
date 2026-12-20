@@ -14,10 +14,11 @@ local LOOT_ROW, PER_PAGE, SLOT, STEP, PER_LINE = 44, 7, 28, 36, 9
 local QUALITIES = { 2, 3, 4, 5 }
 local STATUS = "Interface\\FriendsFrame\\StatusIcon-"
 
-local win, tab, focusBox
+local win, tab
 local lootPage = 1 -- the newest
 local editing = false -- the filters tab: a short list, or the full rules
 local pages, tabs, lootRows, cards, summaries = {}, {}, {}, {}, {}
+local ids, names = {}, {} -- scratch, reused on every refresh
 
 local function Skin(kind, frame) if ns.Skin then ns.Skin(kind, frame) end end
 
@@ -32,15 +33,33 @@ local function oneLine(t, width)
     t:SetJustifyH("LEFT")
 end
 
+local function setShown(f, on) if on then f:Show() else f:Hide() end end
+local function setEnabled(b, on) if on then b:Enable() else b:Disable() end end
+
+local function hideTip() GameTooltip:Hide() end
+-- OnEnter for anything with a .tip that fills the tooltip
+local function showTip(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    self:tip()
+    GameTooltip:Show()
+end
+local function hover(frame, tip)
+    frame.tip = tip
+    frame:SetScript("OnEnter", showTip)
+    frame:SetScript("OnLeave", hideTip)
+end
+
+local BACKDROP = {
+    bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+    tile = true, tileSize = 16, edgeSize = 12,
+    insets = { left = 3, right = 3, top = 3, bottom = 3 },
+}
+
 local function card(parent, width, height)
     local f = CreateFrame("Frame", nil, parent)
     f:SetWidth(width); f:SetHeight(height)
-    f:SetBackdrop({
-        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = true, tileSize = 16, edgeSize = 12,
-        insets = { left = 3, right = 3, top = 3, bottom = 3 },
-    })
+    f:SetBackdrop(BACKDROP)
     f:SetBackdropColor(0.08, 0.06, 0.04, 0.85)
     f:SetBackdropBorderColor(0.45, 0.38, 0.25, 1)
     Skin("card", f)
@@ -88,123 +107,9 @@ end
 local function label(to)
     if to == nil then return "Me" end
     if to == false then return "|cff999999Leave on corpse|r" end
-    for _, members in pairs(roster()) do
-        for _, m in ipairs(members) do
-            if m.name == to then return colored(to, m.class) end
-        end
-    end
-    return to
+    local _, class = UnitClass(to) -- a group member's name works as a unit; anyone else gives nil
+    return colored(to, class)
 end
-
-local function popup(name, prompt, accept, extra)
-    local d = {
-        text = prompt,
-        button1 = ACCEPT,
-        button2 = CANCEL,
-        hasEditBox = true,
-        OnAccept = function(self, data) accept(strtrim(_G[self:GetName() .. "EditBox"]:GetText()), data) end,
-        EditBoxOnEnterPressed = function(self)
-            local parent = self:GetParent()
-            StaticPopupDialogs[name].OnAccept(parent, parent.data)
-            parent:Hide()
-        end,
-        EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
-        maxLetters = 40,
-        timeout = 0,
-        whileDead = 1,
-        hideOnEscape = 1,
-    }
-    for k, v in pairs(extra or {}) do d[k] = v end
-    StaticPopupDialogs[name] = d
-end
-
-popup("LOOTBOX_NAME", "Player name:", function(name, pick)
-    if name ~= "" then pick(name:sub(1, 1):upper() .. name:sub(2):lower()) end
-end)
-
-popup("LOOTBOX_ITEM", "Shift-click an item, or type its ID:", function(str, filter)
-    if str == "" then return end
-    local id = tonumber(str:match("item:(%d+)") or str:match("^%d+$"))
-    if not id then
-        local _, link = GetItemInfo(str)
-        id = link and tonumber(link:match("item:(%d+)"))
-    end
-    if not id then return ns.say("unknown item. Shift-click it, drag it in or type its item ID.") end
-    filter.items[id] = true
-    ns.Refresh()
-end, {
-    OnShow = function(self) focusBox = _G[self:GetName() .. "EditBox"]; focusBox:SetMaxLetters(0); focusBox:SetText("") end,
-    OnHide = function() focusBox = nil end,
-})
-
-popup("LOOTBOX_NOTE", "What is this filter for?", function(note)
-    if note == "" then return ns.say("a filter needs a note, so you can tell it apart later.") end
-    table.insert(ns.db.filters, { note = note, quality = {}, items = {} })
-    ns.Refresh()
-end, {
-    OnShow = function(self) _G[self:GetName() .. "EditBox"]:SetText("") end,
-})
-
-popup("LOOTBOX_EXPORT", "Press Ctrl+C to copy your filters:", function() end, {
-    button1 = OKAY,
-    button2 = false,
-    OnShow = function(self)
-        local box = _G[self:GetName() .. "EditBox"]
-        box:SetMaxLetters(0)
-        box:SetText(ns.export(ns.db))
-        box:HighlightText()
-        box:SetFocus()
-    end,
-})
-
-local function replaceSettings(new)
-    ns.db.filters, ns.db.fallback = new.filters, new.fallback
-    ns.say("imported " .. #new.filters .. " filters. Everything goes to the master looter until you pick recipients.")
-    ns.Refresh()
-end
-
-StaticPopupDialogs.LOOTBOX_REPLACE = {
-    text = "Replace your %d filters with the %d imported ones? Everything will go to the master looter.",
-    button1 = YES,
-    button2 = NO,
-    OnAccept = function(_, new) replaceSettings(new) end,
-    timeout = 0,
-    whileDead = 1,
-    hideOnEscape = 1,
-}
-
-StaticPopupDialogs.LOOTBOX_REMOVE = {
-    text = "Are you sure you want to remove the filter \"%s\"?",
-    button1 = YES,
-    button2 = NO,
-    OnAccept = function(_, filter)
-        for i, f in ipairs(ns.db.filters) do -- by identity: the list may have changed meanwhile
-            if f == filter then table.remove(ns.db.filters, i); break end
-        end
-        ns.Refresh()
-    end,
-    timeout = 0,
-    whileDead = 1,
-    hideOnEscape = 1,
-}
-
-popup("LOOTBOX_IMPORT", "Paste the filters (Ctrl+V):", function(str)
-    local new = ns.import(str)
-    if not new then return ns.say("that is not a complete Lootbox export.") end
-    if #ns.db.filters == 0 then return replaceSettings(new) end
-    local shown = StaticPopup_Show("LOOTBOX_REPLACE", #ns.db.filters, #new.filters)
-    if shown then shown.data = new end
-end, {
-    OnShow = function(self)
-        local box = _G[self:GetName() .. "EditBox"]
-        box:SetMaxLetters(0)
-        box:SetText("")
-    end,
-})
-
-hooksecurefunc("ChatEdit_InsertLink", function(link)
-    if focusBox and focusBox:IsVisible() then focusBox:SetText(link) end
-end)
 
 local function addEntry(str, level, func)
     local info = UIDropDownMenu_CreateInfo()
@@ -223,10 +128,6 @@ local function fillMenu(level, pick)
     if level == 2 then return members(UIDROPDOWNMENU_MENU_VALUE) end
     addEntry("Me (master looter)", level, function() pick(nil) end)
     addEntry("Leave on corpse", level, function() pick(false) end)
-    addEntry("Type a name...", level, function()
-        local shown = StaticPopup_Show("LOOTBOX_NAME")
-        if shown then shown.data = pick end
-    end)
     if not raid then return members(1) end
     for g = 1, 8 do
         if groups[g] then
@@ -238,14 +139,18 @@ local function fillMenu(level, pick)
 end
 
 local dropdowns = 0
-local function dropdown(parent, width, pick)
+local function dropdown(parent, width, init)
     dropdowns = dropdowns + 1
     local dd = CreateFrame("Frame", "LootboxDropDown" .. dropdowns, parent, "UIDropDownMenuTemplate")
     UIDropDownMenu_SetWidth(dd, width)
-    UIDropDownMenu_Initialize(dd, function(_, level) fillMenu(level or 1, pick) end)
+    UIDropDownMenu_Initialize(dd, init)
     dd.width = width + 40 -- for the ElvUI skin, which sizes the whole frame
     Skin("dropdown", dd)
     return dd
+end
+
+local function recipients(parent, width, pick)
+    return dropdown(parent, width, function(_, level) fillMenu(level or 1, pick) end)
 end
 
 -- an item icon in the game's spell button border
@@ -259,26 +164,23 @@ local function itemIcon(parent, size, tooltip)
     b.border:SetWidth(size * 64 / 37); b.border:SetHeight(size * 64 / 37)
     b.border:SetPoint("CENTER")
     b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-    b:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        tooltip(self)
-        GameTooltip:Show()
-    end)
-    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    hover(b, tooltip)
     Skin("item", b)
     return b
 end
 
 ---------------------------------------------------------------- loot tab
 
-local function fit(page, cards, height)
+local function fit(page, shown, height)
     local scrolls = height > HEIGHT - TOP - BOTTOM - 4 - FOOTER
     local width = scrolls and INNER or FULL
     page.scroll:SetPoint("BOTTOMRIGHT", -(WIDTH - LEFT - width), FOOTER)
     page.body:SetWidth(width)
     page.body:SetHeight(math.max(1, height))
-    for _, c in ipairs(cards) do c:SetWidth(width) end
+    for _, c in ipairs(shown) do c:SetWidth(width) end
 end
+
+local function linkTip(self) GameTooltip:SetHyperlink(self.link:match("item:[%-%d:]+")) end
 
 -- a mailbox row: the item in the mail window's slot, who and what beside it, a rule underneath
 local function lootRow(i)
@@ -292,13 +194,7 @@ local function lootRow(i)
     rule:SetHeight(1)
     rule:SetPoint("BOTTOMLEFT")
     rule:SetPoint("BOTTOMRIGHT")
-    local function tooltip()
-        GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-        GameTooltip:SetHyperlink(row.link:match("item:[%-%d:]+"))
-        GameTooltip:Show()
-    end
-    row:SetScript("OnEnter", tooltip)
-    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    hover(row, linkTip)
 
     local slot = row:CreateTexture(nil, "BACKGROUND")
     slot:SetTexture("Interface\\Buttons\\UI-EmptySlot")
@@ -306,7 +202,7 @@ local function lootRow(i)
     slot:SetPoint("CENTER", row, "LEFT", 23, 0)
     slot:SetVertexColor(1, 0.82, 0) -- gold, as around a mail
     Skin("slot", slot)
-    row.item = itemIcon(row, 36, function() GameTooltip:SetHyperlink(row.link:match("item:[%-%d:]+")) end)
+    row.item = itemIcon(row, 36, linkTip)
     row.item:SetPoint("LEFT", 5, 0)
     row.count = text(row.item, "NumberFontNormal")
     row.count:SetPoint("BOTTOMRIGHT", -2, 2)
@@ -347,9 +243,9 @@ local function refreshLoot()
             row:Hide()
         end
     end
-    if lootPage > 1 then page.prev:Enable() else page.prev:Disable() end
-    if lootPage < last then page.next:Enable() else page.next:Disable() end
-    if #history == 0 then page.empty:Show() else page.empty:Hide() end
+    setEnabled(page.prev, lootPage > 1)
+    setEnabled(page.next, lootPage < last)
+    setShown(page.empty, #history == 0)
     win.subtitle:SetText("Handed out: " .. #history)
 end
 
@@ -358,16 +254,23 @@ local function turn(step)
     ns.Refresh()
 end
 
--- the mailbox's Prev and Next
-local function pageButton(page, dir, str, step)
-    local b = CreateFrame("Button", nil, page)
-    b:SetWidth(32); b:SetHeight(32)
-    local path = "Interface\\Buttons\\UI-SpellbookIcon-" .. dir .. "Page-"
+-- a button whose art is path .. "Up", "Down" and "Disabled"
+local function textureButton(parent, size, path, highlight, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetWidth(size); b:SetHeight(size)
     b:SetNormalTexture(path .. "Up")
     b:SetPushedTexture(path .. "Down")
     b:SetDisabledTexture(path .. "Disabled")
-    b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-    b:SetScript("OnClick", function() PlaySound("igMainMenuOptionCheckBoxOn"); turn(step) end)
+    b:SetHighlightTexture(highlight, "ADD")
+    b:SetScript("OnClick", onClick)
+    return b
+end
+
+-- the mailbox's Prev and Next
+local function pageButton(page, dir, str, step)
+    local b = textureButton(page, 32, "Interface\\Buttons\\UI-SpellbookIcon-" .. dir .. "Page-",
+        "Interface\\Buttons\\UI-Common-MouseHilight",
+        function() PlaySound("igMainMenuOptionCheckBoxOn"); turn(step) end)
     local t = text(b, "GameFontNormal", str)
     if step < 0 then
         b:SetPoint("BOTTOMLEFT", LEFT, 1)
@@ -380,29 +283,28 @@ local function pageButton(page, dir, str, step)
     return b
 end
 
-local function createInbox()
+local function createPage()
     local page = CreateFrame("Frame", nil, win)
     page:SetPoint("TOPLEFT", 0, -TOP)
     page:SetPoint("BOTTOMRIGHT", 0, BOTTOM)
+    page:Hide()
+    return page
+end
+
+local function createInbox()
+    local page = createPage()
     page.prev = pageButton(page, "Prev", "Prev", -1)
     page.next = pageButton(page, "Next", "Next", 1)
     page:EnableMouseWheel(true)
     page:SetScript("OnMouseWheel", function(_, delta) turn(-delta) end)
-    page:Hide()
     return page
 end
 
 ---------------------------------------------------------------- filters tab
 
 local function arrow(parent, dir, onClick)
-    local b = CreateFrame("Button", nil, parent)
-    b:SetWidth(22); b:SetHeight(22)
     local path = "Interface\\Buttons\\UI-ScrollBar-Scroll" .. dir .. "Button-"
-    b:SetNormalTexture(path .. "Up")
-    b:SetPushedTexture(path .. "Down")
-    b:SetDisabledTexture(path .. "Disabled")
-    b:SetHighlightTexture(path .. "Highlight", "ADD")
-    b:SetScript("OnClick", onClick)
+    local b = textureButton(parent, 22, path, path .. "Highlight", onClick)
     Skin(dir:lower(), b)
     return b
 end
@@ -491,7 +393,7 @@ local function filterCard(i)
     end)
     Skin("edit", c.note)
     text(c, "GameFontNormalSmall", "Give to"):SetPoint("TOPLEFT", 14, -43)
-    c.to = dropdown(c, 140, function(to) filter().to = to; ns.Refresh() end)
+    c.to = recipients(c, 140, function(to) filter().to = to; ns.Refresh() end)
     c.to:SetPoint("TOPLEFT", 46, -34)
     -- the three header buttons are placed by their centres: their art has uneven padding
 
@@ -501,7 +403,7 @@ local function filterCard(i)
     remove:SetScript("OnClick", function()
         blur()
         CloseDropDownMenus()
-        local shown = StaticPopup_Show("LOOTBOX_REMOVE", filter().note or "Filter " .. i)
+        local shown = StaticPopup_Show("LOOTBOX_REMOVE", ns.filterName(filter(), i))
         if shown then shown.data = filter() end
     end)
     Skin("close", remove)
@@ -539,9 +441,9 @@ local function filterCard(i)
     return c
 end
 
--- the rule in plain words
-local function describe(f)
-    local names = {}
+-- the rule in plain words; listed says what the item list is called, with its punctuation
+local function describe(f, listed)
+    wipe(names)
     for _, q in ipairs(QUALITIES) do
         if f.quality[q] then names[#names + 1] = _G["ITEM_QUALITY" .. q .. "_DESC"] end
     end
@@ -552,17 +454,16 @@ local function describe(f)
     elseif kind ~= "" then
         rule = "every " .. kind .. "item"
     end
-    local listed = next(f.items) and "the items above"
-    if rule and listed then return "Matches " .. rule .. ", plus " .. listed .. "." end
-    if rule or listed then return "Matches " .. (rule or listed) .. "." end
+    listed = next(f.items) and listed
+    if rule and listed then return "Matches " .. rule .. ", plus " .. listed end
+    if listed then return "Matches " .. listed end
+    if rule then return "Matches " .. rule .. "." end
     return "Nothing chosen yet: matches nothing."
 end
 
 -- lays out the item slots and returns how many lines they take
 local function showItems(c, f)
-    local ids = {}
-    for id in pairs(f.items) do ids[#ids + 1] = id end
-    table.sort(ids)
+    ns.sortedIds(f.items, ids)
     ids[#ids + 1] = false -- the "+" slot
     for n, id in ipairs(ids) do
         c.slots[n] = c.slots[n] or itemSlot(c, n)
@@ -593,35 +494,54 @@ local function itemLink(id)
     return link
 end
 
+local function missingNames(f)
+    local n = 0
+    for id in pairs(f.items) do
+        if not GetItemInfo(id) then n = n + 1 end
+    end
+    return n
+end
+
+local awaitNames
+
+-- what a summary row's rule does; watches for names that are still on their way
+local function ruleTip(self)
+    local f = ns.db.filters[self.index]
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(ns.filterName(f, self.index), 1, 1, 1)
+    GameTooltip:AddLine(describe(f, "these items:"), 0.8, 0.8, 0.8, true)
+    for id in pairs(f.items) do
+        GameTooltip:AddLine("- " .. (itemLink(id) or "loading..."))
+    end
+    GameTooltip:Show()
+    self.missing = missingNames(f)
+    self:SetScript("OnUpdate", self.missing > 0 and awaitNames or nil)
+end
+
+function awaitNames(self) -- rebuilds only when another name has arrived
+    local f = ns.db.filters[self.index]
+    if f and missingNames(f) ~= self.missing then ruleTip(self) end
+end
+
+local function stopAwaiting(self) self:SetScript("OnUpdate", nil) end
+local function leaveRow(self) stopAwaiting(self); GameTooltip:Hide() end
+
 -- one line of the short list: the note, and who receives
 local function summaryRow(i)
     local row = card(pages.filters.body, INNER, 36)
+    row.index = i
     row:SetPoint("TOPLEFT", 0, -(i - 1) * 40)
     local number = text(row, "GameFontNormalLarge", tostring(i))
     number:SetPoint("LEFT", 12, 0)
     row.note = text(row, "GameFontHighlight")
     oneLine(row.note, 180)
     row.note:SetPoint("LEFT", 32, 0)
-    row.to = dropdown(row, 120, function(to) ns.db.filters[i].to = to; ns.Refresh() end)
+    row.to = recipients(row, 120, function(to) ns.db.filters[i].to = to; ns.Refresh() end)
     row.to:SetPoint("RIGHT", ElvUI and 2 or 10, -2)
     row:EnableMouse(true) -- hovering says what the rule does
-    local function tooltip(self)
-        self.waiting = nil
-        local f = ns.db.filters[i]
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(f.note or "Filter " .. i, 1, 1, 1)
-        GameTooltip:AddLine(describe(f):gsub("the items above%.", "these items:"), 0.8, 0.8, 0.8, true)
-        for id in pairs(f.items) do
-            local link = itemLink(id)
-            if not link then self.waiting = true end
-            GameTooltip:AddLine("- " .. (link or "loading..."))
-        end
-        GameTooltip:Show()
-    end
-    row:SetScript("OnEnter", tooltip)
-    row:SetScript("OnUpdate", function(self) if self.waiting then tooltip(self) end end) -- names arriving
-    row:SetScript("OnLeave", function(self) self.waiting = nil; GameTooltip:Hide() end)
-    row:SetScript("OnHide", function(self) self.waiting = nil end)
+    row:SetScript("OnEnter", ruleTip)
+    row:SetScript("OnLeave", leaveRow)
+    row:SetScript("OnHide", stopAwaiting)
     return row
 end
 
@@ -636,11 +556,11 @@ local function refreshCard(i, f, y)
     for key, b in pairs(c.checks) do
         if type(key) == "number" then b:SetChecked(f.quality[key]) else b:SetChecked(f[key]) end
     end
-    if i == 1 then c.up:Disable() else c.up:Enable() end
-    if i == #filters then c.down:Disable() else c.down:Enable() end
+    setEnabled(c.up, i > 1)
+    setEnabled(c.down, i < #filters)
 
     local lines = showItems(c, f)
-    c.summary:SetText(describe(f))
+    c.summary:SetText(describe(f, "the items above."))
     local height = 194 + lines * STEP
     c:SetHeight(height)
     c:ClearAllPoints()
@@ -658,7 +578,7 @@ local function refreshFilters()
         else
             summaries[i] = summaries[i] or summaryRow(i)
             local row = summaries[i]
-            row.note:SetText(f.note or "Filter " .. i)
+            row.note:SetText(ns.filterName(f, i))
             UIDropDownMenu_SetText(row.to, label(f.to))
             row:Show()
             y = y + 40
@@ -672,11 +592,14 @@ local function refreshFilters()
     UIDropDownMenu_SetText(page.rest.to, label(ns.db.fallback))
     fit(page, editing and cards or summaries, y + 40)
     page.rest:SetWidth(page.body:GetWidth())
+    setShown(page.edit, not editing)
+    setShown(page.export, not editing)
+    setShown(page.import, not editing)
+    setShown(page.add, editing)
+    setShown(page.done, editing)
     if editing then
-        page.edit:Hide(); page.export:Hide(); page.import:Hide(); page.add:Show(); page.done:Show()
         win.subtitle:SetText("Top to bottom, first match wins")
     else
-        page.edit:Show(); page.export:Show(); page.import:Show(); page.add:Hide(); page.done:Hide()
         win.subtitle:SetText(#filters == 0 and "No filters yet: click Edit to add one" or "Who receives what")
     end
 end
@@ -730,14 +653,13 @@ local function createWindow()
     f.title = text(f, "GameFontNormal", "Lootbox")
     f.title:SetPoint("TOP", shift, ElvUI and -7 or -14)
     -- on or off, shown like the friends list's status: an icon and a word in a small dropdown
-    local auto = dropdown(f, 52) -- just fits the icon, "Off" and the arrow
-    auto:SetPoint("TOPLEFT", ElvUI and -8 or 48, ElvUI and -30 or -34) -- ElvUI: box level with the subtitle
-    UIDropDownMenu_Initialize(auto, function(_, level)
+    local auto = dropdown(f, 52, function(_, level) -- just fits the icon, "Off" and the arrow
         for _, on in ipairs({ true, false }) do
             addEntry("|T" .. STATUS .. (on and "Online" or "DnD") .. ":14|t Auto loot " .. (on and "on" or "off"),
                 level, function() ns.setAuto(on) end)
         end
     end)
+    auto:SetPoint("TOPLEFT", ElvUI and -8 or 48, ElvUI and -30 or -34) -- ElvUI: box level with the subtitle
     -- its own texture, as the friends list does: inside the text it can get cut off
     auto.icon = auto:CreateTexture(nil, "OVERLAY")
     auto.icon:SetWidth(16); auto.icon:SetHeight(16)
@@ -757,7 +679,7 @@ local function createWindow()
         GameTooltip:SetText("Auto loot is " .. (ns.db.off and "off" or "on"), 1, 1, 1)
         GameTooltip:Show()
     end)
-    arrow:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    arrow:HookScript("OnLeave", hideTip)
     f.auto = auto
     f.subtitle = text(f)
     f.subtitle:SetPoint("TOP", shift, DROP - 46)
@@ -774,10 +696,8 @@ local function createWindow()
     return f
 end
 
-local function createPage(name)
-    local page = CreateFrame("Frame", nil, win)
-    page:SetPoint("TOPLEFT", 0, -TOP)
-    page:SetPoint("BOTTOMRIGHT", 0, BOTTOM)
+local function createScrollPage(name)
+    local page = createPage()
     local scroll = CreateFrame("ScrollFrame", "LootboxScroll" .. name, page, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", LEFT, -4)
     scroll:SetPoint("BOTTOMRIGHT", -(WIDTH - LEFT - FULL), FOOTER)
@@ -788,7 +708,6 @@ local function createPage(name)
     page.body = CreateFrame("Frame", nil, scroll)
     page.body:SetWidth(INNER); page.body:SetHeight(1)
     scroll:SetScrollChild(page.body)
-    page:Hide()
     return page
 end
 
@@ -812,12 +731,7 @@ local function sideTab(key, title, icon, i)
         tab = key
         ns.Refresh() -- also puts the tick back on a tab clicked twice
     end)
-    b:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(title)
-        GameTooltip:Show()
-    end)
-    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    hover(b, function() GameTooltip:SetText(title) end)
     Skin("tab", b)
     return b
 end
@@ -830,10 +744,10 @@ local function build()
         "Items you hand out as\nmaster looter show up here.")
     pages.loot.empty:SetPoint("CENTER", 3, 16)
 
-    pages.filters = createPage("Filters")
+    pages.filters = createScrollPage("Filters")
     local rest = card(pages.filters.body, INNER, 38)
     text(rest, "GameFontNormalSmall", "Everything else goes to"):SetPoint("LEFT", 12, 0)
-    rest.to = dropdown(rest, 120, function(to) ns.db.fallback = to; ns.Refresh() end)
+    rest.to = recipients(rest, 120, function(to) ns.db.fallback = to; ns.Refresh() end)
     rest.to:SetPoint("RIGHT", ElvUI and 2 or 10, -2)
     pages.filters.rest = rest
     local page = pages.filters
@@ -889,70 +803,3 @@ function ns.Toggle()
     tab = "loot"
     open()
 end
-
----------------------------------------------------------------- minimap button
-
-local mini
-
-local function placeMinimap()
-    local angle = math.rad(ns.db.minimap.angle or 200)
-    mini:SetPoint("CENTER", Minimap, "CENTER", 80 * math.cos(angle), 80 * math.sin(angle))
-end
-
-local function followCursor()
-    local x, y = GetCursorPosition()
-    local mx, my = Minimap:GetCenter()
-    local scale = Minimap:GetEffectiveScale()
-    ns.db.minimap.angle = math.deg(math.atan2(y / scale - my, x / scale - mx))
-    placeMinimap()
-end
-
-local function createMinimapButton()
-    local b = CreateFrame("Button", "LootboxMinimapButton", Minimap)
-    b:SetWidth(31); b:SetHeight(31)
-    b:SetFrameStrata("MEDIUM"); b:SetFrameLevel(8)
-    local icon = b:CreateTexture(nil, "BACKGROUND")
-    icon:SetTexture("Interface\\Icons\\INV_Misc_Bag_10")
-    icon:SetWidth(20); icon:SetHeight(20)
-    icon:SetPoint("TOPLEFT", 7, -5)
-    local ring = b:CreateTexture(nil, "OVERLAY")
-    ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
-    ring:SetWidth(53); ring:SetHeight(53)
-    ring:SetPoint("TOPLEFT")
-    b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
-    b:RegisterForClicks("LeftButtonUp", "MiddleButtonUp")
-    b:SetScript("OnClick", function(self, click)
-        if click ~= "MiddleButton" then return ns.Toggle() end
-        ns.db.minimap.hide = true
-        self:Hide()
-        ns.say("minimap button hidden. /lb minimap shows it again.")
-    end)
-    b:RegisterForDrag("LeftButton")
-    b:SetScript("OnDragStart", function(self) GameTooltip:Hide(); self:SetScript("OnUpdate", followCursor) end)
-    b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
-    b:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:SetText("Lootbox")
-        GameTooltip:AddLine("Click to open. Drag to move.", 0.8, 0.8, 0.8)
-        GameTooltip:AddLine("Middle-click to hide.", 0.8, 0.8, 0.8)
-        GameTooltip:Show()
-    end)
-    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    return b
-end
-
-local function showMinimapButton()
-    if ns.db.minimap.hide then return end
-    mini = mini or createMinimapButton()
-    placeMinimap()
-    mini:Show()
-end
-
-function ns.ShowMinimapButton()
-    ns.db.minimap.hide = nil
-    showMinimapButton()
-end
-
-local login = CreateFrame("Frame")
-login:RegisterEvent("PLAYER_LOGIN")
-login:SetScript("OnEvent", showMinimapButton)

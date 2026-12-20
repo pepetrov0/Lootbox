@@ -10,12 +10,15 @@ function CreateFrame()
     frames[#frames + 1] = f
     return f
 end
-hooksecurefunc, GetAddOnMetadata, SlashCmdList = noop, noop, {}
+local hooks = {}
+hooksecurefunc = function(name, fn) hooks[name] = fn end
+GetAddOnMetadata, SlashCmdList = noop, {}
 DEFAULT_CHAT_FRAME = { AddMessage = noop }
 wipe = function(t) for k in pairs(t) do t[k] = nil end end
 date = os.date
 local ns = { Refresh = noop }
 assert(loadfile("Lootbox.lua"))("Lootbox", ns)
+assert(loadfile("Share.lua"))("Lootbox", ns)
 
 -- export and import
 local s = ns.export({ filters = { { note = "a,b;c%", quality = { [4] = true }, items = { [9] = true }, boe = true } } })
@@ -38,11 +41,11 @@ WorldFrame = {}
 local make = CreateFrame
 function CreateFrame(...) local f = make(...); f.NumLines = function() return 0 end; return f end
 
-LootboxDB = { filters = { { quality = {}, items = { [1] = true }, to = "Bob" } }, fallback = "Bob", history = { "old" } }
+LootboxDB = { filters = { { quality = {}, items = { [1] = true }, to = "Bob" } }, fallback = "Bob" }
+LootboxCharDB = { history = { "old" } }
 local events = frames[#frames]
 local function fire(...) events.scripts.OnEvent(events, ...) end
 fire("ADDON_LOADED", "Lootbox")
-assert(LootboxCharDB.history[1] == "old" and not LootboxDB.history)
 
 local function plan(items, who)
     loot, candidates = items, who
@@ -70,11 +73,16 @@ party = 0; settle()
 assert(#LootboxCharDB.history == 1 and LootboxDB.filters[1].to == nil)
 party = 1; settle()
 assert(#LootboxCharDB.history == 0)
--- my leaving releases typed names too; an alt that was never grouped releases nothing
+-- my leaving releases even names never seen in the group; an alt that was never grouped releases nothing
 LootboxDB.filters[1].to, LootboxDB.fallback = "Zed", "Zed"
 party = 0; settle()
 assert(LootboxDB.filters[1].to == nil and LootboxDB.fallback == nil)
 LootboxDB.filters[1].to, LootboxCharDB = "Zed", nil
 fire("ADDON_LOADED", "Lootbox"); settle()
 assert(LootboxDB.filters[1].to == "Zed")
+-- history keeps only the newest 200
+function GetLootMethod() return "master", 0 end
+loot = { { 1, 4 } }
+for _ = 1, 201 do hooks.LootSlot(1); fire("LOOT_SLOT_CLEARED", 1) end
+assert(#ns.history == 200)
 print("ok")

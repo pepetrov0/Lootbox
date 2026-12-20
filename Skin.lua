@@ -30,19 +30,24 @@ function skins.window(f)
     for _, t in ipairs(f.art) do t:Hide() end -- the spellbook
     f:SetTemplate("Transparent")
 end
-function skins.tab(b)
-    b.back:Hide()
+local function iconButton(b, art) -- art: the game's own frame around the icon
+    art:Hide()
     b:SetTemplate("Default")
     b:StyleButton()
     b.icon:ClearAllPoints()
     b.icon:SetInside(b)
     b.icon:SetTexCoord(unpack(E.TexCoords))
 end
+function skins.tab(b) iconButton(b, b.back) end
 function skins.card(f) f:SetTemplate("Transparent") end
 function skins.slot(t) t:SetTexture(nil) end -- the mailbox's square; ElvUI frames the icon itself
 -- the mail window's: bare arrows
-function skins.prev(b) S:HandleNextPrevButton(b, "left", nil, true); b:SetWidth(32); b:SetHeight(32) end
-function skins.next(b) S:HandleNextPrevButton(b, "right", nil, true); b:SetWidth(32); b:SetHeight(32) end
+local function pageArrow(b, dir)
+    S:HandleNextPrevButton(b, dir, nil, true)
+    b:SetWidth(32); b:SetHeight(32)
+end
+function skins.prev(b) pageArrow(b, "left") end
+function skins.next(b) pageArrow(b, "right") end
 function skins.row(row) -- ElvUI's inbox: a small icon beside a box holding the text, no rules
     row.rule:Hide()
     row.who:SetTextColor(1, 0.82, 0) -- the parchment's darker gold is dim here
@@ -80,14 +85,7 @@ end
 function skins.up(b) S:HandleNextPrevButton(b, "up") end
 function skins.down(b) S:HandleNextPrevButton(b, "down") end
 function skins.check(b) S:HandleCheckBox(b, true) end -- no backdrop frame: it can cover the tick in a scroll frame
-function skins.item(b) -- the border ElvUI puts on spells and the castbar icon
-    b.border:Hide()
-    b:SetTemplate("Default")
-    b:StyleButton()
-    b.icon:ClearAllPoints()
-    b.icon:SetInside(b)
-    b.icon:SetTexCoord(unpack(E.TexCoords))
-end
+function skins.item(b) iconButton(b, b.border) end -- the border ElvUI puts on spells and the castbar icon
 
 -- a skin that breaks on a modified ElvUI must not break the addon
 function ns.Skin(kind, frame)

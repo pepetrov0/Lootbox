@@ -8,5 +8,8 @@
 ## SavedVariablesPerCharacter: LootboxCharDB
 
 Lootbox.lua
+Share.lua
+Dialogs.lua
 UI.lua
+Minimap.lua
 Skin.lua
