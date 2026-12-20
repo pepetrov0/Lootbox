@@ -12,6 +12,7 @@ local TOP, BOTTOM = 76 - DROP, ElvUI and 12 or 16 -- the parchment
 local FOOTER = 34
 local LOOT_ROW, PER_PAGE, SLOT, STEP, PER_LINE = 44, 7, 28, 36, 9
 local QUALITIES = { 2, 3, 4, 5 }
+local STATUS = "Interface\\FriendsFrame\\StatusIcon-"
 
 local win, tab, focusBox
 local lootPage = 1 -- the newest
@@ -167,6 +168,21 @@ StaticPopupDialogs.LOOTBOX_REPLACE = {
     button1 = YES,
     button2 = NO,
     OnAccept = function(_, new) replaceSettings(new) end,
+    timeout = 0,
+    whileDead = 1,
+    hideOnEscape = 1,
+}
+
+StaticPopupDialogs.LOOTBOX_REMOVE = {
+    text = "Are you sure you want to remove the filter \"%s\"?",
+    button1 = YES,
+    button2 = NO,
+    OnAccept = function(_, filter)
+        for i, f in ipairs(ns.db.filters) do -- by identity: the list may have changed meanwhile
+            if f == filter then table.remove(ns.db.filters, i); break end
+        end
+        ns.Refresh()
+    end,
     timeout = 0,
     whileDead = 1,
     hideOnEscape = 1,
@@ -485,8 +501,8 @@ local function filterCard(i)
     remove:SetScript("OnClick", function()
         blur()
         CloseDropDownMenus()
-        table.remove(ns.db.filters, i)
-        ns.Refresh()
+        local shown = StaticPopup_Show("LOOTBOX_REMOVE", filter().note or "Filter " .. i)
+        if shown then shown.data = filter() end
     end)
     Skin("close", remove)
     c.down = arrow(c, "Down", function() move(i, 1) end)
@@ -658,7 +674,7 @@ local function refreshFilters()
     page.rest:SetWidth(page.body:GetWidth())
     if editing then
         page.edit:Hide(); page.export:Hide(); page.import:Hide(); page.add:Show(); page.done:Show()
-        win.subtitle:SetText("Checked top to bottom, first match wins")
+        win.subtitle:SetText("Top to bottom, first match wins")
     else
         page.edit:Show(); page.export:Show(); page.import:Show(); page.add:Hide(); page.done:Hide()
         win.subtitle:SetText(#filters == 0 and "No filters yet: click Edit to add one" or "Who receives what")
@@ -713,6 +729,36 @@ local function createWindow()
     local shift = ElvUI and 0 or 20 -- centred right of the ring
     f.title = text(f, "GameFontNormal", "Lootbox")
     f.title:SetPoint("TOP", shift, ElvUI and -7 or -14)
+    -- on or off, shown like the friends list's status: an icon and a word in a small dropdown
+    local auto = dropdown(f, 52) -- just fits the icon, "Off" and the arrow
+    auto:SetPoint("TOPLEFT", ElvUI and -8 or 48, ElvUI and -30 or -34) -- ElvUI: box level with the subtitle
+    UIDropDownMenu_Initialize(auto, function(_, level)
+        for _, on in ipairs({ true, false }) do
+            addEntry("|T" .. STATUS .. (on and "Online" or "DnD") .. ":14|t Auto loot " .. (on and "on" or "off"),
+                level, function() ns.setAuto(on) end)
+        end
+    end)
+    -- its own texture, as the friends list does: inside the text it can get cut off
+    auto.icon = auto:CreateTexture(nil, "OVERLAY")
+    auto.icon:SetWidth(16); auto.icon:SetHeight(16)
+    if auto.backdrop then -- ElvUI moves the box
+        auto.icon:SetPoint("LEFT", auto.backdrop, "LEFT", 4, 0)
+    else
+        auto.icon:SetPoint("LEFT", 23, 2)
+    end
+    local word = _G[auto:GetName() .. "Text"]
+    word:ClearAllPoints()
+    word:SetPoint("LEFT", auto.icon, "RIGHT", 2, 0)
+    word:SetWidth(24)
+    word:SetJustifyH("LEFT")
+    local arrow = _G[auto:GetName() .. "Button"]
+    arrow:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Auto loot is " .. (ns.db.off and "off" or "on"), 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    arrow:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    f.auto = auto
     f.subtitle = text(f)
     f.subtitle:SetPoint("TOP", shift, DROP - 46)
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
@@ -817,6 +863,8 @@ function ns.Refresh()
         if key == tab then page:Show() else page:Hide() end
         tabs[key]:SetChecked(key == tab)
     end
+    win.auto.icon:SetTexture(STATUS .. (ns.db.off and "DnD" or "Online"))
+    UIDropDownMenu_SetText(win.auto, ns.db.off and "Off" or "On")
     -- the loot tab is an inbox, so it gets the mail window's parchment
     local art = tab == "loot" and "ItemTextFrame\\UI-ItemText-" or "Spellbook\\UI-SpellbookPanel-"
     for t, half in pairs(win.left) do t:SetTexture("Interface\\" .. art .. half .. "Left") end

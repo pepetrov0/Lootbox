@@ -5,6 +5,7 @@
 ## Notes: Sends master loot to the right people using your own filters. /lootbox
 ## OptionalDeps: ElvUI
 ## SavedVariables: LootboxDB
+## SavedVariablesPerCharacter: LootboxCharDB
 
 Lootbox.lua
 UI.lua

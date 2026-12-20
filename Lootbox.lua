@@ -1,8 +1,8 @@
 local ADDON, ns = ...
 
 -- A recipient ("to") is nil = me (the master looter), false = leave on corpse, or a player name.
-local db
-ns.history = {} -- what I handed out to this group, oldest first; saved, so it survives /reload
+local db, char -- settings are account-wide; char holds this character's group and history
+ns.history = {} -- what I handed out to my last group, oldest first; saved, so it survives /reload
 
 local TAG = "|cff33ff99Lootbox|r"
 local ADDON_VERSION = GetAddOnMetadata("Lootbox", "Version") or "?"
@@ -151,24 +151,26 @@ function ns.plan()
             local boe, unique = scanSlot(slot)
             local id = link and tonumber(link:match("item:(%d+)"))
             local item = { id = id, quality = quality, boe = boe, unique = unique }
-            local to = ns.route(item, db.filters, db.fallback)
+            local to, match = ns.route(item, db.filters, db.fallback)
             local e = { slot = slot, link = link or name or "?", to = to, unique = unique }
             local who = to == nil and me or to
-            if who == false then
+            -- Master loot cannot hand these out: below the threshold, or nobody to pick (chest, skinning...).
+            -- The looter takes them, unless a filter gives them to someone else.
+            local direct = quality < threshold or not next(candidates)
+            if link and GetItemFamily(link) == 8192 then
+                e.take = true -- emblems: everyone loots their own
+            elseif who == false then
                 e.why = "set to stay"
-            elseif who == me and unique and id and GetItemCount(id, true) + (mine[id] or 0) >= unique then
+            elseif (who == me or (direct and not match)) and unique and id and GetItemCount(id, true) + (mine[id] or 0) >= unique then
                 e.why = "you already have " .. (unique == 1 and "one" or unique) -- only my own bags can be checked
-            elseif quality < threshold then
-                -- Master loot cannot hand these out; the looter can only take them.
-                if who == me then e.take = true else e.why = "below loot threshold" end
-            elseif candidates[who] then
+            elseif direct and (who == me or not match) then
+                e.take = true
+            elseif not direct and candidates[who] then
                 e.index = candidates[who]
-            elseif who == me and not next(candidates) then
-                e.take = true -- no candidates: my own loot, such as a disenchant or a lockbox
             else
-                e.why = who .. " can't receive it"
+                e.why = who .. (quality < threshold and " can't get it: below loot threshold" or " can't receive it")
             end
-            if who == me and id and (e.take or e.index) then mine[id] = (mine[id] or 0) + 1 end
+            if id and (e.take or (e.index and who == me)) then mine[id] = (mine[id] or 0) + 1 end
             list[#list + 1] = e
         end
     end
@@ -235,6 +237,12 @@ local function logGiven(slot)
     ns.Refresh()
 end
 
+function ns.setAuto(on)
+    db.off = not on or nil
+    ns.say("auto loot " .. (on and "on." or "off. /lb loot still hands out the open corpse."))
+    ns.Refresh()
+end
+
 local function inGroup() return GetNumRaidMembers() > 0 or GetNumPartyMembers() > 0 end
 
 local function groupNames()
@@ -247,14 +255,16 @@ local function groupNames()
     return names
 end
 
--- Whatever was assigned to someone who has left goes back to the master looter.
--- db.members is saved, so this also catches those who left while I was away. A typed name that
--- never was in the group is kept.
-local function release()
-    local here, before = groupNames(), db.members or {}
-    db.members = here
-    local function gone(to) return to and before[to] and not here[to] end
-    local function warn(to, what) ns.say(to .. " left the group: " .. what .. " to the master looter again.") end
+-- Whatever was assigned to someone who has left goes back to the master looter; all of it if I left.
+-- char.members is saved, so this also catches those who left while I was away. A typed name that
+-- never was in the group is kept until I leave.
+local function release(iLeft)
+    local here, before = groupNames(), char.members or {}
+    char.members = here
+    local function gone(to) return to and (iLeft or before[to] and not here[to]) end
+    local function warn(to, what)
+        ns.say((iLeft and "you" or to) .. " left the group: " .. what .. " to the master looter again.")
+    end
     for i, f in ipairs(db.filters) do
         if gone(f.to) then
             warn(f.to, '"' .. (f.note or "Filter " .. i) .. '" goes')
@@ -274,8 +284,12 @@ leaving:SetScript("OnUpdate", function(self, elapsed)
     self.left = self.left - elapsed
     if self.left > 0 then return end
     self:Hide()
-    if not inGroup() then wipe(ns.history) end
-    release()
+    -- history stays after the group ends, and starts over with the next one
+    local grouped = inGroup()
+    if grouped and char.grouped == false then wipe(ns.history) end
+    local iLeft = char.grouped and not grouped -- only a real departure, not an alt that was never in it
+    char.grouped = grouped and true or false
+    release(iLeft)
     ns.Refresh()
 end)
 
@@ -292,13 +306,16 @@ events:SetScript("OnEvent", function(_, event, arg1)
         db = LootboxDB
         upgrade(db.filters)
         db.minimap = db.minimap or {}
-        db.history = db.history or {}
-        ns.history = db.history
+        LootboxCharDB = LootboxCharDB or {}
+        char = LootboxCharDB
+        char.history = char.history or db.history or {} -- history used to be account-wide
+        db.history, db.members = nil, nil
+        ns.history = char.history
         ns.db = db
         ns.say("v" .. ADDON_VERSION .. " loaded. /lootbox to open it.")
     elseif event == "LOOT_OPENED" then
         given = {}
-        if ns.isMasterLooter() then ns.lootAll() end
+        if not db.off and ns.isMasterLooter() then ns.lootAll() end
     elseif event == "LOOT_SLOT_CLEARED" then
         logGiven(arg1)
     elseif event == "LOOT_CLOSED" then
@@ -316,6 +333,7 @@ SLASH_LOOTBOX2 = "/lb"
 SlashCmdList.LOOTBOX = function(arg)
     arg = strtrim(arg):lower()
     if arg == "loot" then ns.lootAll()
+    elseif arg == "on" or arg == "off" then ns.setAuto(arg == "on")
     elseif arg == "minimap" then ns.ShowMinimapButton()
     else ns.Toggle() end
 end
