@@ -51,7 +51,7 @@ local function uniqueLimit(line)
     return tonumber(line:match(uniquePattern))
 end
 
--- what only the tooltip knows: bind on equip, and the unique limit
+-- what only the tooltip knows: bind on equip or use (both "boe"), and the unique limit
 local scan
 local scanLines = {} -- the tooltip's left column, looked up once
 local function scanSlot(slot)
@@ -67,7 +67,7 @@ local function scanSlot(slot)
             scanLines[i] = line
         end
         line = line and line:GetText()
-        if line == ITEM_BIND_ON_EQUIP then boe = true
+        if line == ITEM_BIND_ON_EQUIP or line == ITEM_BIND_ON_USE then boe = true
         elseif line then unique = unique or uniqueLimit(line) end
     end
     return boe, unique
@@ -158,7 +158,7 @@ function ns.lootAll()
             GiveMasterLoot(e.slot, e.index)
         elseif e.take then
             LootSlot(e.slot)
-        elseif e.to ~= false then -- "Leave on corpse" is expected, not worth a line
+        else
             ns.say("left " .. e.link .. ": " .. e.why)
         end
     end

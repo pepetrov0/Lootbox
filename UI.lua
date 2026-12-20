@@ -424,7 +424,7 @@ local function filterCard(i)
         local str = ITEM_QUALITY_COLORS[q].hex .. _G["ITEM_QUALITY" .. q .. "_DESC"] .. "|r"
         x = x + 18 + check(q, str, x, -86, function(f) f.quality[q] = not f.quality[q] or nil end)
     end
-    local boe = check("boe", "Only if bind on equip", 8, -106, function(f) f.boe = not f.boe or nil end)
+    local boe = check("boe", "Only if bind on equip/use", 8, -106, function(f) f.boe = not f.boe or nil end)
     check("unique", "Only if unique", 26 + boe, -106, function(f) f.unique = not f.unique or nil end)
 
     local divider = c:CreateTexture(nil, "ARTWORK")
@@ -448,7 +448,7 @@ local function describe(f, listed)
         if f.quality[q] then names[#names + 1] = _G["ITEM_QUALITY" .. q .. "_DESC"] end
     end
     local rule
-    local kind = (f.unique and "unique " or "") .. (f.boe and "BoE " or "")
+    local kind = (f.unique and "unique " or "") .. (f.boe and "BoE/BoU " or "")
     if #names > 0 then
         rule = "every " .. kind .. table.concat(names, " or ") .. " item"
     elseif kind ~= "" then

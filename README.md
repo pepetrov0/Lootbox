@@ -14,7 +14,7 @@ Being master looter means clicking through the same choices on every corpse. Loo
 
 ## Features
 
-- **Filters** by item quality, bind on equip, unique, or specific items, each with its own recipient
+- **Filters** by item quality, bind on equip or use, unique, or specific items, each with its own recipient
 - **Auto loot** as soon as you open a corpse, which you can switch off at any time
 - **Loot history** of what went to whom, including hand-outs you make manually
 - **Export and import** to share filters with another player as a string of text
@@ -41,7 +41,7 @@ For example:
 | Filter     | Matches                       | Goes to         |
 | ---------- | ----------------------------- | --------------- |
 | Shards     | a list of crafting materials  | your enchanter  |
-| BoEs       | epic items that bind on equip | your guild bank |
+| BoEs       | epic items that bind on equip or use | your guild bank |
 | Vendor junk | a list of items nobody wants  | Leave on corpse |
 
 > [!TIP]
@@ -49,7 +49,7 @@ For example:
 
 ## How loot is handled
 
-A filter matches an item that is on its list, **or** that fits its rule. The rule combines the ticked qualities with the **bind on equip** and **unique** conditions.
+A filter matches an item that is on its list, **or** that fits its rule. The rule combines the ticked qualities with the **bind on equip or use** and **unique** conditions.
 
 Some loot can't be handed out through master loot, or shouldn't be:
 
