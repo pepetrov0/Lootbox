@@ -106,3 +106,7 @@ lua5.1 test.lua
 | `Share.lua`   | Export and import                         |
 | `Minimap.lua` | Minimap button                            |
 | `Skin.lua`    | ElvUI skin                                |
+
+## License
+
+[MIT](LICENSE)
