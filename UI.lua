@@ -772,6 +772,15 @@ local function build()
     tabs.filters = sideTab("filters", "Filters", "INV_Misc_Gear_01", 2)
 end
 
+-- 3.3.5 can leave a frame made while the window is up beneath its parent, where it gets no clicks
+local function raise(parent)
+    local level = parent:GetFrameLevel()
+    for _, child in ipairs({ parent:GetChildren() }) do
+        if child:GetFrameLevel() <= level then child:SetFrameLevel(level + 1) end
+        raise(child)
+    end
+end
+
 function ns.Refresh()
     if not win or not win:IsShown() then return end
     for key, page in pairs(pages) do
@@ -784,6 +793,7 @@ function ns.Refresh()
     local art = tab == "loot" and "ItemTextFrame\\UI-ItemText-" or "Spellbook\\UI-SpellbookPanel-"
     for t, half in pairs(win.left) do t:SetTexture("Interface\\" .. art .. half .. "Left") end
     if tab == "loot" then refreshLoot() else refreshFilters() end
+    raise(win)
 end
 
 -- the panel manager moves other panels, which addon code may not do in combat
