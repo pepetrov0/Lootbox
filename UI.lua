@@ -689,7 +689,7 @@ local function createWindow()
     close:SetScript("OnClick", function() ns.Close() end)
     Skin("close", close)
 
-    f:SetScript("OnShow", function() ns.Refresh() end)
+    f:SetScript("OnShow", function(self) Follow(self, CharacterFrame); ns.Refresh() end)
     f:SetScript("OnHide", function()
         editing = false
         GameTooltip:Hide(); CloseDropDownMenus()
@@ -772,13 +772,21 @@ local function build()
     tabs.filters = sideTab("filters", "Filters", "INV_Misc_Gear_01", 2)
 end
 
--- 3.3.5 can leave a frame made while the window is up beneath its parent, where it gets no clicks
-local function raise(parent)
-    local level = parent:GetFrameLevel()
-    for _, child in ipairs({ parent:GetChildren() }) do
-        if child:GetFrameLevel() <= level then child:SetFrameLevel(level + 1) end
-        raise(child)
+-- 3.3.5 can leave children beneath their parent: take the leader's strata and level (one up
+-- if it is the parent) and restack them all. leader == frame restacks in place.
+local function Follow(frame, leader)
+    local function Place(f, strata, level)
+        local old, children, offsets = f:GetFrameLevel(), { f:GetChildren() }, {}
+        for i, child in ipairs(children) do -- read before moving anything
+            offsets[i] = child:GetFrameLevel() - old
+            -- backdrops (ElvUI's, or marked .below) belong underneath
+            if child ~= f.backdrop and not child.below then offsets[i] = math.max(offsets[i], 1) end
+        end
+        f:SetFrameStrata(strata)
+        f:SetFrameLevel(level)
+        for i, child in ipairs(children) do Place(child, strata, math.max(level + offsets[i], 0)) end
     end
+    Place(frame, leader:GetFrameStrata(), leader:GetFrameLevel() + (frame:GetParent() == leader and 1 or 0))
 end
 
 function ns.Refresh()
@@ -793,7 +801,7 @@ function ns.Refresh()
     local art = tab == "loot" and "ItemTextFrame\\UI-ItemText-" or "Spellbook\\UI-SpellbookPanel-"
     for t, half in pairs(win.left) do t:SetTexture("Interface\\" .. art .. half .. "Left") end
     if tab == "loot" then refreshLoot() else refreshFilters() end
-    raise(win)
+    Follow(win, win)
 end
 
 -- the panel manager moves other panels, which addon code may not do in combat
