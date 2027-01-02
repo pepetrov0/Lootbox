@@ -1,6 +1,7 @@
 -- One window dressed as the spellbook and docked like the game's own panels,
 -- with a side tab for the group's loot history and one for the filters.
 local _, ns = ...
+local Follow -- defined below, called by the OnShow handlers above it
 
 -- ElvUI's spellbook backdrop starts 8 lower than the art and is 12 shorter
 local DROP = ElvUI and 8 or 0
@@ -774,7 +775,7 @@ end
 
 -- 3.3.5 can leave children beneath their parent: take the leader's strata and level (one up
 -- if it is the parent) and restack them all. leader == frame restacks in place.
-local function Follow(frame, leader)
+function Follow(frame, leader)
     local function Place(f, strata, level)
         local old, children, offsets = f:GetFrameLevel(), { f:GetChildren() }, {}
         for i, child in ipairs(children) do -- read before moving anything
@@ -786,7 +787,20 @@ local function Follow(frame, leader)
         f:SetFrameLevel(level)
         for i, child in ipairs(children) do Place(child, strata, math.max(level + offsets[i], 0)) end
     end
-    Place(frame, leader:GetFrameStrata(), leader:GetFrameLevel() + (frame:GetParent() == leader and 1 or 0))
+    local strata, level = leader:GetFrameStrata(), leader:GetFrameLevel()
+    if leader ~= frame then -- above everything in the leader's window, not only its panel
+        local function Top(f)
+            for _, child in ipairs({ f:GetChildren() }) do
+                if child ~= frame and child:IsShown() and child:GetFrameStrata() == strata then
+                    level = math.max(level, child:GetFrameLevel())
+                    Top(child)
+                end
+            end
+        end
+        Top(leader)
+        level = level + 1
+    end
+    Place(frame, strata, level)
 end
 
 function ns.Refresh()
